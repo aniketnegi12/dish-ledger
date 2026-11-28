@@ -8,7 +8,7 @@ export const activityRouter = Router();
 /** The ledger already writes an audit row for every change; this exposes them. */
 activityRouter.get(
   "/",
-  handler((req, res) => {
+  handler(async (req, res) => {
     const page = Math.max(1, Number(req.query.page) || 1);
     const pageSize = Math.min(200, Math.max(10, Number(req.query.pageSize) || 40));
     const entity = String(req.query.entity || "").trim();
@@ -32,11 +32,11 @@ activityRouter.get(
     }
     const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-    const total = get(
+    const total = await get(
       `SELECT COUNT(*) AS n FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id ${clause}`,
       ...params,
     );
-    const rows = all(
+    const rows = await all(
       `SELECT a.*, u.display_name AS actor_name
          FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id
          ${clause}
@@ -52,8 +52,8 @@ activityRouter.get(
       total: Number(total.n),
       page,
       pageSize,
-      entities: all(`SELECT DISTINCT entity FROM audit_log ORDER BY entity`).map((row) => row.entity),
-      actions: all(`SELECT DISTINCT action FROM audit_log ORDER BY action`).map((row) => row.action),
+      entities: (await all(`SELECT DISTINCT entity FROM audit_log ORDER BY entity`)).map((row) => row.entity),
+      actions: (await all(`SELECT DISTINCT action FROM audit_log ORDER BY action`)).map((row) => row.action),
     });
   }),
 );

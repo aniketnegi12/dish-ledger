@@ -33,15 +33,15 @@ function parsePassword(value, field = "password") {
   return value;
 }
 
-function adminCount() {
-  return Number(get(`SELECT COUNT(*) AS n FROM users WHERE role = 'admin'`).n);
+async function adminCount() {
+  return Number((await get(`SELECT COUNT(*) AS n FROM users WHERE role = 'admin'`)).n);
 }
 
 usersRouter.get(
   "/",
   requireAdmin,
-  handler((_req, res) => {
-    const rows = all(`SELECT * FROM users ORDER BY role, username COLLATE NOCASE`);
+  handler(async (_req, res) => {
+    const rows = await all(`SELECT * FROM users ORDER BY role, username COLLATE NOCASE`);
     res.json({ items: rows.map(mapUser) });
   }),
 );
@@ -49,7 +49,7 @@ usersRouter.get(
 usersRouter.post(
   "/",
   requireAdmin,
-  handler((req, res) => {
+  handler(async (req, res) => {
     const username = requireText(req.body?.username, "username", { max: 60, label: "Username" });
     const displayName = requireText(req.body?.displayName, "displayName", {
       max: 80,
@@ -65,8 +65,8 @@ usersRouter.post(
     }
 
     try {
-      const id = tx(() => {
-        const info = run(
+      const id = await tx(async () => {
+        const info = await run(
           `INSERT INTO users (username, display_name, password_hash, role) VALUES (?, ?, ?, ?)`,
           username,
           displayName,
@@ -74,7 +74,7 @@ usersRouter.post(
           role,
         );
         const userId = Number(info.lastInsertRowid);
-        audit({
+        await audit({
           entity: "user",
           entityId: userId,
           action: "create",
@@ -83,7 +83,7 @@ usersRouter.post(
         });
         return userId;
       });
-      res.status(201).json({ user: mapUser(get(`SELECT * FROM users WHERE id = ?`, id)) });
+      res.status(201).json({ user: mapUser(await get(`SELECT * FROM users WHERE id = ?`, id)) });
     } catch (err) {
       if (/UNIQUE constraint failed/i.test(String(err.message))) {
         throw new HttpError(409, "That username is already taken.", { username: "Already in use" });
@@ -96,9 +96,9 @@ usersRouter.post(
 usersRouter.patch(
   "/:id",
   requireAdmin,
-  handler((req, res) => {
+  handler(async (req, res) => {
     const id = requireId(req.params.id);
-    const existing = get(`SELECT * FROM users WHERE id = ?`, id);
+    const existing = await get(`SELECT * FROM users WHERE id = ?`, id);
     if (!existing) throw notFound("User not found.");
 
     const updates = [];
@@ -109,7 +109,7 @@ usersRouter.patch(
     }
     if (req.body?.role !== undefined) {
       const role = requireEnum(req.body.role, "role", ROLES);
-      if (existing.role === "admin" && role !== "admin" && adminCount() <= 1) {
+      if (existing.role === "admin" && role !== "admin" && (await adminCount()) <= 1) {
         throw new HttpError(400, "The ledger needs at least one administrator.");
       }
       updates.push("role = ?");
@@ -121,11 +121,11 @@ usersRouter.patch(
     }
     if (!updates.length) throw badRequest("Nothing to update.");
 
-    tx(() => {
-      run(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, ...params, id);
+    await tx(async () => {
+      await run(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, ...params, id);
       // A password reset signs that person out everywhere.
-      if (req.body?.password !== undefined) run(`DELETE FROM sessions WHERE user_id = ?`, id);
-      audit({
+      if (req.body?.password !== undefined) await run(`DELETE FROM sessions WHERE user_id = ?`, id);
+      await audit({
         entity: "user",
         entityId: id,
         action: "update",
@@ -134,24 +134,24 @@ usersRouter.patch(
       });
     });
 
-    res.json({ user: mapUser(get(`SELECT * FROM users WHERE id = ?`, id)) });
+    res.json({ user: mapUser(await get(`SELECT * FROM users WHERE id = ?`, id)) });
   }),
 );
 
 usersRouter.delete(
   "/:id",
   requireAdmin,
-  handler((req, res) => {
+  handler(async (req, res) => {
     const id = requireId(req.params.id);
     if (id === req.user.id) throw new HttpError(400, "You cannot remove your own account.");
-    const existing = get(`SELECT * FROM users WHERE id = ?`, id);
+    const existing = await get(`SELECT * FROM users WHERE id = ?`, id);
     if (!existing) throw notFound("User not found.");
-    if (existing.role === "admin" && adminCount() <= 1) {
+    if (existing.role === "admin" && (await adminCount()) <= 1) {
       throw new HttpError(400, "The ledger needs at least one administrator.");
     }
-    tx(() => {
-      run(`DELETE FROM users WHERE id = ?`, id);
-      audit({
+    await tx(async () => {
+      await run(`DELETE FROM users WHERE id = ?`, id);
+      await audit({
         entity: "user",
         entityId: null,
         action: "delete",

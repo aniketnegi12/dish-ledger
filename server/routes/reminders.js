@@ -24,12 +24,12 @@ const CHANNELS = ["whatsapp", "sms", "call", "in_person", "other"];
  */
 remindersRouter.get(
   "/",
-  handler((req, res) => {
+  handler(async (req, res) => {
     const days = Math.min(60, Math.max(0, Number(req.query.days ?? 7)));
     const today = localToday();
     const horizon = addDays(today, days);
 
-    const rows = all(
+    const rows = await all(
       `SELECT id, name, vc_no, stb_no, mobile, package_name, package_price_paise,
               next_renewal_date, status, last_reminded_on, total_paid_paise
          FROM v_subscriber_overview
@@ -40,7 +40,7 @@ remindersRouter.get(
       horizon,
     );
 
-    const history = all(
+    const history = await all(
       `SELECT r.*, s.name AS subscriber_name, u.display_name AS sent_by_name
          FROM reminders r
          JOIN subscribers s ON s.id = r.subscriber_id
@@ -87,27 +87,28 @@ remindersRouter.get(
 
 remindersRouter.post(
   "/:id/mark",
-  handler((req, res) => {
+  handler(async (req, res) => {
     const id = requireId(req.params.id);
     const channel = requireEnum(req.body?.channel, "channel", CHANNELS, {
       optional: true,
       fallback: "whatsapp",
     });
     const note = requireText(req.body?.note, "note", { max: 300, optional: true });
-    const subscriber = get(`SELECT id, name FROM subscribers WHERE id = ?`, id);
+    const subscriber = await get(`SELECT id, name FROM subscribers WHERE id = ?`, id);
     if (!subscriber) throw notFound("Subscriber not found.");
 
     const today = localToday();
-    tx(() => {
-      run(`INSERT INTO reminders (subscriber_id, channel, sent_on, note, sent_by) VALUES (?, ?, ?, ?, ?)`,
+    await tx(async () => {
+      await run(
+        `INSERT INTO reminders (subscriber_id, channel, sent_on, note, sent_by) VALUES (?, ?, ?, ?, ?)`,
         id,
         channel,
         today,
         note,
         req.user.id,
       );
-      run(`UPDATE subscribers SET last_reminded_on = ? WHERE id = ?`, today, id);
-      audit({
+      await run(`UPDATE subscribers SET last_reminded_on = ? WHERE id = ?`, today, id);
+      await audit({
         entity: "reminder",
         entityId: id,
         action: "send",

@@ -5,6 +5,9 @@
  * change like "add a column" was silently skipped on a database that already
  * existed. Every schema change now goes in `MIGRATIONS` as a new entry and is
  * applied once, in order, recorded in `schema_migrations`.
+ *
+ * Statements run through the libSQL migration API, so the same list works on a
+ * local file and on a Turso database.
  */
 
 export const MIGRATIONS = [
@@ -134,8 +137,8 @@ CREATE INDEX IF NOT EXISTS idx_reminders_subscriber ON reminders(subscriber_id, 
 CREATE INDEX IF NOT EXISTS idx_reminders_sent_on    ON reminders(sent_on DESC);
 `,
     // Column additions must survive a database that already has the table.
-    after(db) {
-      addColumnIfMissing(db, "subscribers", "last_reminded_on", "TEXT");
+    after: async (api) => {
+      await addColumnIfMissing(api, "subscribers", "last_reminded_on", "TEXT");
     },
   },
   {
@@ -157,54 +160,76 @@ FROM subscribers s
 LEFT JOIN packages p ON p.id = s.package_id;
 `,
   },
+  {
+    version: 4,
+    name: "ledger snapshots for serverless backups",
+    sql: `
+CREATE TABLE IF NOT EXISTS ledger_snapshots (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  reason     TEXT,
+  payload    TEXT    NOT NULL,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_snapshots_created ON ledger_snapshots(created_at DESC);
+`,
+  },
 ];
 
-function columnExists(db, table, column) {
-  return db
-    .prepare(`PRAGMA table_info(${table})`)
-    .all()
-    .some((row) => row.name === column);
+/** Splits a migration body into statements the libSQL client can run. */
+function statements(sql) {
+  return sql
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean);
 }
 
-function addColumnIfMissing(db, table, column, type) {
-  if (!columnExists(db, table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+async function columnExists(api, table, column) {
+  const rows = await api.all(`SELECT name FROM pragma_table_info(?)`, table);
+  return rows.some((row) => row.name === column);
 }
 
-/** Applies every migration not yet recorded, each one inside its own transaction. */
-export function runMigrations(db) {
-  db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+async function addColumnIfMissing(api, table, column, type) {
+  if (!(await columnExists(api, table, column))) {
+    await api.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
+}
+
+/**
+ * Applies every migration not yet recorded. Each migration's statements run in
+ * one implicit transaction, so a failure leaves the schema version untouched.
+ */
+export async function runMigrations(api) {
+  await api.execute(`CREATE TABLE IF NOT EXISTS schema_migrations (
     version    INTEGER PRIMARY KEY,
     name       TEXT NOT NULL,
     applied_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
 
-  const applied = new Set(
-    db.prepare(`SELECT version FROM schema_migrations`).all().map((row) => Number(row.version)),
-  );
+  const appliedRows = await api.all(`SELECT version FROM schema_migrations`);
+  const applied = new Set(appliedRows.map((row) => Number(row.version)));
   const ran = [];
 
   for (const migration of MIGRATIONS) {
     if (applied.has(migration.version)) continue;
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      if (migration.sql) db.exec(migration.sql);
-      migration.after?.(db);
-      db.prepare(`INSERT INTO schema_migrations (version, name) VALUES (?, ?)`).run(
-        migration.version,
-        migration.name,
-      );
-      db.exec("COMMIT");
-      ran.push(migration.version);
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw new Error(`Migration ${migration.version} (${migration.name}) failed: ${err.message}`);
+    if (migration.sql) {
+      await api.executeMultiple(migration.sql);
     }
+    await migration.after?.(api);
+    await api.execute({
+      sql: `INSERT INTO schema_migrations (version, name) VALUES (?, ?)`,
+      args: [migration.version, migration.name],
+    });
+    ran.push(migration.version);
   }
 
   return ran;
 }
 
-export function schemaVersion(db) {
-  const row = db.prepare(`SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations`).get();
-  return Number(row?.v || 0);
+export async function schemaVersion(api) {
+  const row = await api.all(`SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations`);
+  return Number(row[0]?.v || 0);
 }
+
+export { statements as splitStatements };

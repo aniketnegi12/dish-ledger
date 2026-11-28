@@ -12,10 +12,11 @@ process.env.SEED_DEMO = "false";
 process.env.NODE_ENV = "test";
 process.env.BACKUP_DIR = path.join(dir, "backups");
 
+const { ready, get } = await import("./db.js");
+await ready;
 const { createApp } = await import("./app.js");
-const { get } = await import("./db.js");
 
-const app = createApp({ serveStatic: false });
+const app = await createApp({ serveStatic: false });
 const server = http.createServer(app);
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const port = server.address().port;
@@ -53,7 +54,7 @@ test("health reports database, schema and disk without a login", async () => {
   const res = await call("/api/health", { auth: false });
   assert.equal(res.status, 200);
   assert.equal(res.json.ok, true);
-  assert.equal(res.json.schemaVersion, 3);
+  assert.equal(res.json.schemaVersion, 4);
   assert.ok(res.json.disk.freeBytes > 0);
 });
 
@@ -153,7 +154,8 @@ test("reminders list who is due and record who was contacted", async () => {
     body: { channel: "whatsapp" },
   });
   assert.equal(marked.status, 201);
-  assert.equal(get(`SELECT last_reminded_on FROM subscribers WHERE id = ?`, id).last_reminded_on !== null, true);
+  const reminded = await get(`SELECT last_reminded_on FROM subscribers WHERE id = ?`, id);
+  assert.equal(reminded.last_reminded_on !== null, true);
 });
 
 test("activity returns the audit rows written by the other routes", async () => {
@@ -199,7 +201,7 @@ test("backups and full export/import round-trip the books", async () => {
   const status = await call("/api/backup");
   assert.equal(status.status, 200);
   assert.ok(status.json.count >= 1);
-  assert.equal(status.json.schemaVersion, 3);
+  assert.equal(status.json.schemaVersion, 4);
 
   const exported = await call("/api/backup/export");
   assert.equal(exported.status, 200);
@@ -210,7 +212,7 @@ test("backups and full export/import round-trip the books", async () => {
   assert.equal(imported.status, 200);
   assert.equal(imported.json.counts.subscribers, exported.json.tables.subscribers.length);
   assert.equal(
-    get(`SELECT COUNT(*) AS n FROM subscribers`).n,
+    (await get(`SELECT COUNT(*) AS n FROM subscribers`)).n,
     exported.json.tables.subscribers.length,
   );
 });

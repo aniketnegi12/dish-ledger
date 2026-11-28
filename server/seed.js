@@ -37,10 +37,10 @@ const DEFAULT_PACKAGES = [
 export const ADMIN_USERNAME = process.env.ADMIN_USERNAME || "admin";
 export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
 
-function seedUsers() {
-  const count = get(`SELECT COUNT(*) AS n FROM users`);
+async function seedUsers() {
+  const count = await get(`SELECT COUNT(*) AS n FROM users`);
   if (Number(count.n) > 0) return false;
-  run(
+  await run(
     `INSERT INTO users (username, display_name, password_hash, role) VALUES (?, ?, ?, 'admin')`,
     ADMIN_USERNAME,
     "Shop Admin",
@@ -49,11 +49,11 @@ function seedUsers() {
   return true;
 }
 
-function seedPackages() {
-  const count = get(`SELECT COUNT(*) AS n FROM packages`);
+async function seedPackages() {
+  const count = await get(`SELECT COUNT(*) AS n FROM packages`);
   if (Number(count.n) > 0) return;
   for (const pkg of DEFAULT_PACKAGES) {
-    run(
+    await run(
       `INSERT INTO packages (name, price_paise, duration_days, channels, description) VALUES (?, ?, ?, ?, ?)`,
       pkg.name,
       pkg.price_paise,
@@ -73,12 +73,12 @@ function demoEnabled() {
   return process.env.NODE_ENV !== "production";
 }
 
-function seedDemo() {
+async function seedDemo() {
   if (!demoEnabled()) return;
-  const count = get(`SELECT COUNT(*) AS n FROM subscribers`);
+  const count = await get(`SELECT COUNT(*) AS n FROM subscribers`);
   if (Number(count.n) > 0) return;
 
-  const packages = all(`SELECT * FROM packages ORDER BY price_paise`);
+  const packages = await all(`SELECT * FROM packages ORDER BY price_paise`);
   if (!packages.length) return;
   const byName = (name) => packages.find((p) => p.name === name) || packages[0];
   const today = localToday();
@@ -147,11 +147,11 @@ function seedDemo() {
     },
   ];
 
-  const admin = get(`SELECT id FROM users ORDER BY id LIMIT 1`);
+  const admin = await get(`SELECT id FROM users ORDER BY id LIMIT 1`);
 
   for (const person of people) {
-    tx(() => {
-      const info = run(
+    await tx(async () => {
+      const info = await run(
         `INSERT INTO subscribers
           (name, vc_no, stb_no, mobile, address, status, package_id, activation_date, next_renewal_date)
          VALUES (?, ?, ?, ?, ?, 'active', ?, ?, NULL)`,
@@ -165,7 +165,7 @@ function seedDemo() {
       );
       const id = Number(info.lastInsertRowid);
       for (const daysAgo of person.payments) {
-        recordPaymentCore(
+        await recordPaymentCore(
           {
             subscriberId: id,
             amountPaise: person.amount * 100,
@@ -178,9 +178,9 @@ function seedDemo() {
         );
       }
       if (person.status === "deactivated") {
-        run(`UPDATE subscribers SET status = 'deactivated' WHERE id = ?`, id);
+        await run(`UPDATE subscribers SET status = 'deactivated' WHERE id = ?`, id);
       }
-      audit({
+      await audit({
         entity: "subscriber",
         entityId: id,
         action: "create",
@@ -191,16 +191,16 @@ function seedDemo() {
   }
 }
 
-export function ensureSeed() {
-  const createdAdmin = seedUsers();
-  seedPackages();
-  seedDemo();
+export async function ensureSeed() {
+  const createdAdmin = await seedUsers();
+  await seedPackages();
+  await seedDemo();
   return { createdAdmin };
 }
 
 const isDirectRun = process.argv[1] && process.argv[1].endsWith("seed.js");
 if (isDirectRun) {
-  const { createdAdmin } = ensureSeed();
+  const { createdAdmin } = await ensureSeed();
   console.log(
     createdAdmin
       ? `Admin created — username "${ADMIN_USERNAME}", password "${ADMIN_PASSWORD}". Change it after signing in.`

@@ -9,6 +9,7 @@ import {
   exportLedger,
   importLedger,
   listBackups,
+  readSnapshot,
 } from "../backup.js";
 import { handler, localToday, notFound } from "../utils.js";
 import { log } from "../log.js";
@@ -17,8 +18,8 @@ export const backupRouter = Router();
 
 backupRouter.get(
   "/",
-  handler((_req, res) => {
-    res.json({ ...backupStatus(), backups: listBackups().slice(0, 10) });
+  handler(async (_req, res) => {
+    res.json({ ...(await backupStatus()), backups: (await listBackups()).slice(0, 10) });
   }),
 );
 
@@ -27,15 +28,24 @@ backupRouter.post(
   requireAdmin,
   handler(async (req, res) => {
     const result = await createBackup({ reason: `manual:${req.user.username}` });
-    res.status(201).json({ backup: result, status: backupStatus() });
+    res.status(201).json({ backup: result, status: await backupStatus() });
   }),
 );
 
 backupRouter.get(
   "/download/:name",
   requireAdmin,
-  handler((req, res) => {
+  handler(async (req, res) => {
     const name = path.basename(String(req.params.name));
+
+    // Remote databases keep snapshots as JSON rows.
+    const snapshot = await readSnapshot(name);
+    if (snapshot) {
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${name}"`);
+      return res.send(snapshot);
+    }
+
     const file = path.join(backupDir, name);
     if (!name.endsWith(".db") || !existsSync(file)) throw notFound("Backup not found.");
     res.download(file, name);
@@ -45,13 +55,10 @@ backupRouter.get(
 backupRouter.get(
   "/export",
   requireAdmin,
-  handler((_req, res) => {
-    const payload = exportLedger();
+  handler(async (_req, res) => {
+    const payload = await exportLedger();
     res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="dish-ledger-${localToday()}.json"`,
-    );
+    res.setHeader("Content-Disposition", `attachment; filename="dish-ledger-${localToday()}.json"`);
     res.send(JSON.stringify(payload));
   }),
 );
@@ -59,8 +66,8 @@ backupRouter.get(
 backupRouter.post(
   "/import",
   requireAdmin,
-  handler((req, res) => {
-    const counts = importLedger(req.body, req.user.id);
+  handler(async (req, res) => {
+    const counts = await importLedger(req.body, req.user.id);
     log.info("ledger restored from JSON", { by: req.user.username, counts });
     res.json({ ok: true, counts });
   }),
