@@ -1,6 +1,7 @@
 import express from "express";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { DB_PATH, ROOT } from "./db.js";
 import { pruneSessions, requireAuth, requireSameOrigin } from "./auth.js";
 import { authRouter } from "./routes/auth.js";
@@ -85,23 +86,30 @@ app.use((err, req, res, _next) => {
 
 ensureSeed();
 
-const server = app.listen(PORT, "127.0.0.1", () => {
-  console.log(`Dish Ledger listening on http://127.0.0.1:${PORT} (${isProd ? "production" : "development"})`);
-  console.log(`Database: ${DB_PATH}`);
-});
+export { app };
 
-const pruneTimer = setInterval(() => {
-  try {
-    pruneSessions();
-  } catch (err) {
-    console.error("Session cleanup failed", err);
-  }
-}, 6 * 3600_000);
-pruneTimer.unref?.();
+const isMainModule =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
-const shutdown = (signal) => {
-  console.log(`\n${signal} received, closing server.`);
-  server.close(() => process.exit(0));
-};
-process.on("SIGINT", () => shutdown("SIGINT"));
-process.on("SIGTERM", () => shutdown("SIGTERM"));
+if (isMainModule) {
+  const server = app.listen(PORT, "127.0.0.1", () => {
+    console.log(`Dish Ledger listening on http://127.0.0.1:${PORT} (${isProd ? "production" : "development"})`);
+    console.log(`Database: ${DB_PATH}`);
+  });
+
+  const pruneTimer = setInterval(() => {
+    try {
+      pruneSessions();
+    } catch (err) {
+      console.error("Session cleanup failed", err);
+    }
+  }, 6 * 3600_000);
+  pruneTimer.unref?.();
+
+  const shutdown = (signal) => {
+    console.log(`\n${signal} received, closing server.`);
+    server.close(() => process.exit(0));
+  };
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+}
