@@ -6,7 +6,11 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(__dirname, "..");
 
-const dataDir = process.env.DATA_DIR || path.join(ROOT, "data");
+// Vercel's function filesystem is read-only apart from /tmp, so the ledger file
+// lives there when hosted serverless. Set DB_PATH (or DATA_DIR) to use a
+// mounted persistent volume instead.
+const defaultDataDir = process.env.VERCEL ? path.join("/tmp", "dish-ledger") : path.join(ROOT, "data");
+const dataDir = process.env.DATA_DIR || defaultDataDir;
 mkdirSync(dataDir, { recursive: true });
 
 export const DB_PATH = process.env.DB_PATH || path.join(dataDir, "dish-ledger.db");

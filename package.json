@@ -5,7 +5,7 @@
   "description": "Dish TV subscriber, STB and payment ledger with a glassmorphism UI",
   "type": "module",
   "engines": {
-    "node": ">=22.5.0"
+    "node": "22.x"
   },
   "scripts": {
     "dev": "concurrently -k -n api,web -c magenta,cyan \"npm:dev:api\" \"npm:dev:web\"",
