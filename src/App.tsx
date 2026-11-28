@@ -14,6 +14,9 @@ import Packages from "./pages/Packages";
 import Browse from "./pages/Browse";
 import Help from "./pages/Help";
 import Readiness from "./pages/Readiness";
+import Activity from "./pages/Activity";
+import Reminders from "./pages/Reminders";
+import Settings from "./pages/Settings";
 import { BackToTop, CookieBanner, FloatingContact, ScrollProgress, SkipLink } from "./components/Chrome";
 import { useScrollProgress, useScrolledPast } from "./hooks";
 import { IconAlert, IconCheck, IconClose } from "./components/Icons";
@@ -200,6 +203,9 @@ export default function App() {
             <Route path="/payments" element={<Payments />} />
             <Route path="/monthly" element={<Monthly />} />
             <Route path="/packages" element={<Packages />} />
+            <Route path="/reminders" element={<Reminders />} />
+            <Route path="/activity" element={<Activity />} />
+            <Route path="/settings" element={<Settings />} />
             <Route path="/help" element={<Help />} />
             <Route path="/readiness" element={<Readiness />} />
           </Route>

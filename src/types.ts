@@ -163,3 +163,70 @@ export type PaymentPage = {
   pageSize: number;
   today: string;
 };
+
+export type ActivityPage = {
+  items: AuditEntry[];
+  total: number;
+  page: number;
+  pageSize: number;
+  entities: string[];
+  actions: string[];
+};
+
+export type ReminderItem = {
+  id: number;
+  name: string;
+  vcNo: string;
+  stbNo: string;
+  mobile: string | null;
+  packageName: string | null;
+  packagePrice: number | null;
+  nextRenewalDate: string;
+  lastRemindedOn: string | null;
+  totalPaid: number;
+  overdue: boolean;
+};
+
+export type ReminderEntry = {
+  id: number;
+  subscriberId: number;
+  subscriberName: string;
+  channel: "whatsapp" | "sms" | "call" | "in_person" | "other";
+  sentOn: string;
+  note: string | null;
+  sentByName: string | null;
+};
+
+export type ReminderPage = {
+  today: string;
+  days: number;
+  horizon: string;
+  items: ReminderItem[];
+  totals: { due: number; overdue: number; remindedToday: number };
+  history: ReminderEntry[];
+};
+
+export type TeamUser = {
+  id: number;
+  username: string;
+  displayName: string;
+  role: "admin" | "operator";
+  createdAt: string;
+};
+
+export type BackupEntry = { name: string; sizeBytes: number; createdAt: string };
+
+export type BackupStatus = {
+  directory: string;
+  databasePath: string;
+  databaseSizeBytes: number;
+  schemaVersion: number;
+  keep: number;
+  intervalHours: number;
+  count: number;
+  latest: BackupEntry | null;
+  lastRun: string | null;
+  lastError: string | null;
+  offsite: { enabled: boolean; bucket: string | null; last: unknown };
+  backups: BackupEntry[];
+};

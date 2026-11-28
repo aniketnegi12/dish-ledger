@@ -1,12 +1,16 @@
 import type {
+  ActivityPage,
+  BackupStatus,
   DashboardSummary,
   MonthlyReport,
   Package,
   Payment,
   PaymentPage,
+  ReminderPage,
   Subscriber,
   SubscriberDetail,
   SubscriberPage,
+  TeamUser,
   User,
 } from "./types";
 
@@ -164,6 +168,35 @@ export const api = {
   },
   monthly: (params: { month: string; search?: string; filter?: string }) =>
     request<MonthlyReport>(`/monthly${qs(params)}`),
+  activity: (params: { page?: number; pageSize?: number; entity?: string; action?: string; search?: string }) =>
+    request<ActivityPage>(`/activity${qs(params)}`),
+  reminders: {
+    list: (params: { days?: number } = {}) => request<ReminderPage>(`/reminders${qs(params)}`),
+    mark: (id: number, input: { channel?: string; note?: string }) =>
+      request<{ ok: true; sentOn: string }>(`/reminders/${id}/mark`, {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+  },
+  users: {
+    list: () => request<{ items: TeamUser[] }>("/users"),
+    create: (input: { username: string; displayName: string; password: string; role: "admin" | "operator" }) =>
+      request<{ user: TeamUser }>("/users", { method: "POST", body: JSON.stringify(input) }),
+    update: (id: number, input: { displayName?: string; role?: "admin" | "operator"; password?: string }) =>
+      request<{ user: TeamUser }>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+    remove: (id: number) => request<{ ok: true }>(`/users/${id}`, { method: "DELETE" }),
+  },
+  backup: {
+    status: () => request<BackupStatus>("/backup"),
+    run: () => request<{ backup: { name: string } }>("/backup/run", { method: "POST" }),
+    downloadUrl: (name: string) => `/api/backup/download/${encodeURIComponent(name)}`,
+    exportUrl: "/api/backup/export",
+    import: (payload: unknown) =>
+      request<{ ok: true; counts: Record<string, number> }>("/backup/import", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+  },
   packages: {
     list: () => request<{ items: Package[] }>("/packages"),
     create: (input: {

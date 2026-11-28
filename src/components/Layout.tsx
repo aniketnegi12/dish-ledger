@@ -11,6 +11,7 @@ import SearchPalette from "./SearchPalette";
 import { AppFooter, ThemeToggle } from "./Chrome";
 import {
   IconCalendar,
+  IconChat,
   IconClose,
   IconDashboard,
   IconHelp,
@@ -23,6 +24,8 @@ import {
   IconReceipt,
   IconRocket,
   IconSearch,
+  IconShield,
+  IconTrend,
   IconUsers,
 } from "./Icons";
 
@@ -31,11 +34,14 @@ const NAV = [
   { to: "/subscribers/new", label: "Add connection", icon: IconPlus, end: false },
   { to: "/payments", label: "Payments", icon: IconReceipt, end: false },
   { to: "/monthly", label: "Monthly ledger", icon: IconCalendar, end: false },
+  { to: "/reminders", label: "Reminders", icon: IconChat, end: false },
   { to: "/packages", label: "Packages", icon: IconPackage, end: false },
 ];
 
 const NAV_MORE = [
   { to: "/subscribers", label: "All connections", icon: IconUsers, end: true },
+  { to: "/activity", label: "Activity", icon: IconTrend, end: false },
+  { to: "/settings", label: "Settings", icon: IconShield, end: false },
   { to: "/help", label: "Help & FAQ", icon: IconHelp, end: false },
   { to: "/readiness", label: "Launch check", icon: IconRocket, end: false },
 ];
