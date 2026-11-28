@@ -1,0 +1,170 @@
+import { audit, get, run, tx } from "./db.js";
+import { HttpError, addDays, laterDate, localToday, notFound } from "./utils.js";
+
+export function subscriberRow(id) {
+  const row = get(`SELECT * FROM v_subscriber_overview WHERE id = ?`, id);
+  if (!row) throw notFound("Subscriber not found.");
+  return row;
+}
+
+export function packageRow(id) {
+  const row = get(`SELECT * FROM packages WHERE id = ?`, id);
+  if (!row) throw new HttpError(400, "Selected package does not exist.", { packageId: "Invalid" });
+  return row;
+}
+
+/** Assign a new package and keep an immutable history row. */
+export function changePackageCore({ subscriberId, packageId, note, changedOn }, actorId) {
+  const sub = get(`SELECT * FROM subscribers WHERE id = ?`, subscriberId);
+  if (!sub) throw notFound("Subscriber not found.");
+  const pkg = packageRow(packageId);
+  if (sub.package_id === pkg.id) {
+    throw new HttpError(400, "That package is already active on this connection.", {
+      packageId: "Already active",
+    });
+  }
+  const when = changedOn || localToday();
+  run(`UPDATE subscribers SET package_id = ?, updated_at = datetime('now') WHERE id = ?`, pkg.id, sub.id);
+  run(
+    `INSERT INTO package_changes (subscriber_id, old_package_id, new_package_id, changed_on, note, changed_by)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    sub.id,
+    sub.package_id,
+    pkg.id,
+    when,
+    note || null,
+    actorId ?? null,
+  );
+  audit({
+    entity: "subscriber",
+    entityId: sub.id,
+    action: "package_change",
+    summary: `Package changed to ${pkg.name} for ${sub.name}`,
+    actorId,
+  });
+  return { subscriberId: sub.id, oldPackageId: sub.package_id, newPackageId: pkg.id, changedOn: when };
+}
+
+/**
+ * Post a payment. By default this also:
+ *  - advances the renewal date from the later of today / current renewal date
+ *  - switches the connection to the paid-for package
+ *  - reactivates a deactivated connection
+ * Everything happens in a single transaction.
+ */
+export function recordPaymentCore(input, actorId) {
+  return tx(() => {
+    const sub = get(`SELECT * FROM subscribers WHERE id = ?`, input.subscriberId);
+    if (!sub) throw notFound("Subscriber not found.");
+
+    const pkg = input.packageId ? packageRow(input.packageId) : sub.package_id ? packageRow(sub.package_id) : null;
+    const paidOn = input.paidOn || localToday();
+    const duration = Number(input.durationDays || pkg?.duration_days || 30);
+
+    const applyPackage = Boolean(input.applyPackage && pkg);
+    const advanceRenewal = input.advanceRenewal !== false;
+
+    let periodStart = input.periodStart || null;
+    let periodEnd = input.periodEnd || null;
+    let nextRenewalDate = sub.next_renewal_date;
+
+    if (advanceRenewal) {
+      periodStart = periodStart || laterDate(sub.next_renewal_date, paidOn);
+      periodEnd = addDays(periodStart, duration);
+      nextRenewalDate = periodEnd;
+    }
+
+    const result = run(
+      `INSERT INTO payments
+        (subscriber_id, package_id, amount_paise, method, reference, paid_on, period_start, period_end, note, recorded_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      sub.id,
+      pkg?.id ?? null,
+      input.amountPaise,
+      input.method || "cash",
+      input.reference || null,
+      paidOn,
+      periodStart,
+      periodEnd,
+      input.note || null,
+      actorId ?? null,
+    );
+
+    const reactivated = advanceRenewal && sub.status === "deactivated";
+
+    run(
+      `UPDATE subscribers
+          SET next_renewal_date = ?,
+              package_id = CASE WHEN ? THEN ? ELSE package_id END,
+              status = CASE WHEN ? THEN 'active' ELSE status END,
+              updated_at = datetime('now')
+        WHERE id = ?`,
+      nextRenewalDate,
+      applyPackage ? 1 : 0,
+      applyPackage ? pkg.id : null,
+      reactivated ? 1 : 0,
+      sub.id,
+    );
+
+    if (applyPackage && sub.package_id !== pkg.id) {
+      run(
+        `INSERT INTO package_changes (subscriber_id, old_package_id, new_package_id, changed_on, note, changed_by)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        sub.id,
+        sub.package_id,
+        pkg.id,
+        paidOn,
+        "Applied with payment",
+        actorId ?? null,
+      );
+    }
+
+    audit({
+      entity: "payment",
+      entityId: Number(result.lastInsertRowid),
+      action: "create",
+      summary: `₹${(input.amountPaise / 100).toFixed(2)} received from ${sub.name}${pkg ? ` for ${pkg.name}` : ""}`,
+      actorId,
+    });
+
+    return {
+      paymentId: Number(result.lastInsertRowid),
+      subscriberId: sub.id,
+      periodStart,
+      periodEnd,
+      nextRenewalDate,
+      reactivated,
+      packageChanged: applyPackage && sub.package_id !== pkg.id,
+    };
+  });
+}
+
+/** Removing a receipt recalculates the renewal date from what is left. */
+export function deletePaymentCore(paymentId, actorId) {
+  return tx(() => {
+    const payment = get(
+      `SELECT p.*, s.name AS subscriber_name FROM payments p
+         JOIN subscribers s ON s.id = p.subscriber_id WHERE p.id = ?`,
+      paymentId,
+    );
+    if (!payment) throw notFound("Payment not found.");
+    run(`DELETE FROM payments WHERE id = ?`, paymentId);
+    const remaining = get(
+      `SELECT MAX(period_end) AS last_end FROM payments WHERE subscriber_id = ?`,
+      payment.subscriber_id,
+    );
+    run(
+      `UPDATE subscribers SET next_renewal_date = ?, updated_at = datetime('now') WHERE id = ?`,
+      remaining?.last_end ?? null,
+      payment.subscriber_id,
+    );
+    audit({
+      entity: "payment",
+      entityId: paymentId,
+      action: "delete",
+      summary: `Deleted ₹${(payment.amount_paise / 100).toFixed(2)} payment from ${payment.subscriber_name}`,
+      actorId,
+    });
+    return { subscriberId: payment.subscriber_id, nextRenewalDate: remaining?.last_end ?? null };
+  });
+}

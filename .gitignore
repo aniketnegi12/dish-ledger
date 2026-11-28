@@ -1,0 +1,26 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+
+# local runtime data — the SQLite ledger holds real subscriber rows
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# logs & scratch
+.logs/
+*.log
+
+# environment
+.env
+.env.*
+!.env.example
+
+# editor / os
+.DS_Store
+.vscode/
+.idea/
