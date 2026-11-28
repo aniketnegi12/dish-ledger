@@ -82,6 +82,17 @@ export function requireAuth(req, res, next) {
   next();
 }
 
+/** Same as requireAuth, but rejects anyone whose role is not `admin`. */
+export function requireAdmin(req, res, next) {
+  const user = currentUser(req);
+  if (!user) return res.status(401).json({ error: "Not signed in." });
+  if (user.role !== "admin") {
+    return res.status(403).json({ error: "Only an administrator can do that." });
+  }
+  req.user = user;
+  next();
+}
+
 /**
  * Cookie is SameSite=Strict, and mutating requests must also carry a JSON
  * body and (when the browser sends one) a matching Origin header.

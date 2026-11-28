@@ -1,6 +1,8 @@
 import { createApp } from "./app.js";
-import { DB_PATH } from "./db.js";
+import { DB_PATH, checkpoint, dataDir, diskStatus } from "./db.js";
 import { pruneSessions } from "./auth.js";
+import { startBackupScheduler } from "./backup.js";
+import { installProcessHandlers, log } from "./log.js";
 
 // Some sandboxes export PORT=0 (pick any free port); treat that as unset so the
 // documented 3001 default is used and the Vite proxy keeps working.
@@ -11,24 +13,32 @@ const isProd = process.env.NODE_ENV === "production";
 // from its proxy, so production listens on every interface.
 const HOST = process.env.HOST || (isProd ? "0.0.0.0" : "127.0.0.1");
 
+installProcessHandlers();
+
 const app = createApp();
 
 const server = app.listen(PORT, HOST, () => {
-  console.log(`Dish Ledger listening on http://${HOST}:${PORT} (${isProd ? "production" : "development"})`);
-  console.log(`Database: ${DB_PATH}`);
+  log.info("listening", { host: HOST, port: PORT, mode: isProd ? "production" : "development", db: DB_PATH, dataDir });
+  const disk = diskStatus();
+  if (disk.ok === false) {
+    log.warn("low disk space", { freeBytes: disk.freeBytes, threshold: disk.lowDiskThreshold, dataDir });
+  }
 });
+
+startBackupScheduler();
 
 const pruneTimer = setInterval(() => {
   try {
     pruneSessions();
+    checkpoint();
   } catch (err) {
-    console.error("Session cleanup failed", err);
+    log.error("maintenance failed", { error: err.message });
   }
 }, 6 * 3600_000);
 pruneTimer.unref?.();
 
 const shutdown = (signal) => {
-  console.log(`\n${signal} received, closing server.`);
+  log.info("shutting down", { signal });
   server.close(() => process.exit(0));
 };
 process.on("SIGINT", () => shutdown("SIGINT"));

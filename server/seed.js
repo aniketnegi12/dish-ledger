@@ -64,8 +64,17 @@ function seedPackages() {
   }
 }
 
+function demoEnabled() {
+  const flag = process.env.SEED_DEMO;
+  if (flag === "false") return false;
+  if (flag === "true") return true;
+  // Demo subscribers belong in development; a real shop should start empty
+  // unless someone explicitly asks for sample rows.
+  return process.env.NODE_ENV !== "production";
+}
+
 function seedDemo() {
-  if (process.env.SEED_DEMO === "false") return;
+  if (!demoEnabled()) return;
   const count = get(`SELECT COUNT(*) AS n FROM subscribers`);
   if (Number(count.n) > 0) return;
 
