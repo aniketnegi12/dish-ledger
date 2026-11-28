@@ -66,19 +66,19 @@ function parsePackage(body, { partial = false } = {}) {
 
 packagesRouter.get(
   "/",
-  handler((_req, res) => {
-    const rows = all(`${SELECT_PACKAGES} ORDER BY pkg.is_active DESC, pkg.price_paise ASC, pkg.name`);
+  handler(async (_req, res) => {
+    const rows = await all(`${SELECT_PACKAGES} ORDER BY pkg.is_active DESC, pkg.price_paise ASC, pkg.name`);
     res.json({ items: rows.map(mapPackage) });
   }),
 );
 
 packagesRouter.post(
   "/",
-  handler((req, res) => {
+  handler(async (req, res) => {
     const values = parsePackage(req.body || {});
     try {
-      const result = tx(() => {
-        const info = run(
+      const result = await tx(async () => {
+        const info = await run(
           `INSERT INTO packages (name, price_paise, duration_days, channels, description, is_active)
            VALUES (?, ?, ?, ?, ?, ?)`,
           values.name,
@@ -88,7 +88,7 @@ packagesRouter.post(
           values.description ?? null,
           values.is_active ?? 1,
         );
-        audit({
+        await audit({
           entity: "package",
           entityId: Number(info.lastInsertRowid),
           action: "create",
@@ -97,7 +97,7 @@ packagesRouter.post(
         });
         return Number(info.lastInsertRowid);
       });
-      const row = get(`${SELECT_PACKAGES} WHERE pkg.id = ?`, result);
+      const row = await get(`${SELECT_PACKAGES} WHERE pkg.id = ?`, result);
       res.status(201).json({ package: mapPackage(row) });
     } catch (err) {
       if (/UNIQUE constraint failed/i.test(String(err.message))) {
@@ -112,22 +112,22 @@ packagesRouter.post(
 
 packagesRouter.patch(
   "/:id",
-  handler((req, res) => {
+  handler(async (req, res) => {
     const id = requireId(req.params.id);
-    const existing = get(`SELECT * FROM packages WHERE id = ?`, id);
+    const existing = await get(`SELECT * FROM packages WHERE id = ?`, id);
     if (!existing) throw notFound("Package not found.");
     const values = parsePackage(req.body || {}, { partial: true });
     const entries = Object.entries(values);
     if (!entries.length) throw badRequest("Nothing to update.");
 
     try {
-      tx(() => {
-        run(
+      await tx(async () => {
+        await run(
           `UPDATE packages SET ${entries.map(([k]) => `${k} = ?`).join(", ")} WHERE id = ?`,
           ...entries.map(([, v]) => v),
           id,
         );
-        audit({
+        await audit({
           entity: "package",
           entityId: id,
           action: "update",
@@ -144,17 +144,17 @@ packagesRouter.patch(
       throw err;
     }
 
-    res.json({ package: mapPackage(get(`${SELECT_PACKAGES} WHERE pkg.id = ?`, id)) });
+    res.json({ package: mapPackage(await get(`${SELECT_PACKAGES} WHERE pkg.id = ?`, id)) });
   }),
 );
 
 packagesRouter.delete(
   "/:id",
-  handler((req, res) => {
+  handler(async (req, res) => {
     const id = requireId(req.params.id);
-    const existing = get(`SELECT * FROM packages WHERE id = ?`, id);
+    const existing = await get(`SELECT * FROM packages WHERE id = ?`, id);
     if (!existing) throw notFound("Package not found.");
-    const inUse = get(`SELECT COUNT(*) AS n FROM subscribers WHERE package_id = ?`, id);
+    const inUse = await get(`SELECT COUNT(*) AS n FROM subscribers WHERE package_id = ?`, id);
     if (Number(inUse.n) > 0) {
       throw new HttpError(
         409,
@@ -162,9 +162,9 @@ packagesRouter.delete(
       );
     }
     try {
-      tx(() => {
-        run(`DELETE FROM packages WHERE id = ?`, id);
-        audit({
+      await tx(async () => {
+        await run(`DELETE FROM packages WHERE id = ?`, id);
+        await audit({
           entity: "package",
           entityId: null,
           action: "delete",

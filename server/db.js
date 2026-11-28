@@ -1,4 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
+import { createClient } from "@libsql/client";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdirSync, statfsSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,62 +8,101 @@ import { runMigrations, schemaVersion as migrationVersion } from "./migrations.j
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(__dirname, "..");
 
-// The ledger is a real SQLite file and needs a real disk. Set DATA_DIR to the
-// mounted volume on the host (e.g. /var/data on Render); locally it defaults to
-// ./data. Set DB_PATH to point at one exact file instead.
+/**
+ * One SQLite dialect, two homes.
+ *
+ *  - Local development: a file on disk (`file:./data/dish-ledger.db`).
+ *  - Vercel: a Turso/libSQL database, because serverless functions have no
+ *    durable disk and several instances run at once. Set TURSO_DATABASE_URL and
+ *    TURSO_AUTH_TOKEN (Vercel's Turso integration adds them for you).
+ *
+ * Both paths speak the same SQL, so routes and reports are identical.
+ */
 export const dataDir = process.env.DATA_DIR || path.join(ROOT, "data");
-mkdirSync(dataDir, { recursive: true });
+export const LOCAL_DB_PATH = process.env.DB_PATH || path.join(dataDir, "dish-ledger.db");
 
-export const DB_PATH = process.env.DB_PATH || path.join(dataDir, "dish-ledger.db");
+export const DATABASE_URL =
+  process.env.TURSO_DATABASE_URL ||
+  process.env.LIBSQL_URL ||
+  process.env.DATABASE_URL ||
+  `file:${LOCAL_DB_PATH}`;
 
-export const db = new DatabaseSync(DB_PATH);
+const AUTH_TOKEN =
+  process.env.TURSO_AUTH_TOKEN || process.env.LIBSQL_AUTH_TOKEN || process.env.DATABASE_AUTH_TOKEN || "";
 
-db.exec(`
-  PRAGMA journal_mode = WAL;
-  PRAGMA foreign_keys = ON;
-  PRAGMA synchronous = NORMAL;
-  PRAGMA busy_timeout = 5000;
-`);
+export const isRemoteDatabase = !DATABASE_URL.startsWith("file:");
 
-export const appliedMigrations = runMigrations(db);
-export const schemaVersion = () => migrationVersion(db);
+if (!isRemoteDatabase) mkdirSync(path.dirname(LOCAL_DB_PATH), { recursive: true });
 
-const stmtCache = new Map();
+export const client = createClient({
+  url: DATABASE_URL,
+  authToken: AUTH_TOKEN || undefined,
+  intMode: "number",
+});
 
-export function sql(text) {
-  let stmt = stmtCache.get(text);
-  if (!stmt) {
-    stmt = db.prepare(text);
-    stmtCache.set(text, stmt);
-  }
-  return stmt;
+// Transactions carry their connection through async calls, so `run()`/`get()`
+// inside `tx()` automatically talk to the open transaction.
+const txStorage = new AsyncLocalStorage();
+
+function normalize(params) {
+  return params.map((value) => {
+    if (value === undefined) return null;
+    if (typeof value === "boolean") return value ? 1 : 0;
+    if (typeof value === "bigint") return Number(value);
+    return value;
+  });
 }
 
-export const all = (text, ...params) => sql(text).all(...params);
-export const get = (text, ...params) => sql(text).get(...params);
-export const run = (text, ...params) => sql(text).run(...params);
+const runner = () => txStorage.getStore() || client;
+
+export async function all(text, ...params) {
+  const result = await runner().execute({ sql: text, args: normalize(params) });
+  return result.rows;
+}
+
+export async function get(text, ...params) {
+  const rows = await all(text, ...params);
+  return rows[0] ?? null;
+}
+
+export async function run(text, ...params) {
+  const result = await runner().execute({ sql: text, args: normalize(params) });
+  return {
+    changes: Number(result.rowsAffected ?? 0),
+    lastInsertRowid: Number(result.lastInsertRowid ?? 0),
+  };
+}
+
+/** Execute a raw statement (DDL, PRAGMA) without parameters. */
+export async function exec(text) {
+  return runner().executeMultiple(text);
+}
 
 let depth = 0;
 
 /** Run `fn` atomically. Nested calls reuse the outer transaction. */
-export function tx(fn) {
+export async function tx(fn) {
   if (depth > 0) return fn();
   depth++;
-  db.exec("BEGIN IMMEDIATE");
+  const transaction = await client.transaction("write");
   try {
-    const result = fn();
-    db.exec("COMMIT");
+    const result = await txStorage.run(transaction, fn);
+    await transaction.commit();
     return result;
   } catch (err) {
-    db.exec("ROLLBACK");
+    try {
+      await transaction.rollback();
+    } catch {
+      /* connection already gone */
+    }
     throw err;
   } finally {
     depth--;
   }
 }
 
-export function audit({ entity, entityId = null, action, summary, actorId = null }) {
-  run(
+export async function audit({ entity, entityId = null, action, summary, actorId = null }) {
+  await run(
     `INSERT INTO audit_log (entity, entity_id, action, summary, actor_id) VALUES (?, ?, ?, ?, ?)`,
     entity,
     entityId,
@@ -72,10 +112,10 @@ export function audit({ entity, entityId = null, action, summary, actorId = null
   );
 }
 
-/** Fold the write-ahead log back into the main file so the volume stays tidy. */
-export function checkpoint() {
+export async function checkpoint() {
+  if (isRemoteDatabase) return true;
   try {
-    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    await client.execute("PRAGMA wal_checkpoint(TRUNCATE)");
     return true;
   } catch (err) {
     console.error(`[db] checkpoint failed: ${err.message}`);
@@ -85,22 +125,41 @@ export function checkpoint() {
 
 const LOW_DISK_BYTES = Number(process.env.LOW_DISK_BYTES || 200 * 1024 * 1024);
 
-/** Capacity of the disk holding the ledger, plus a low-space flag. */
 export function diskStatus() {
+  if (isRemoteDatabase) return { ok: true, remote: true, lowDiskThreshold: LOW_DISK_BYTES };
   try {
-    const stats = statfsSync(dataDir);
-    const freeBytes = Number(stats.bavail) * Number(stats.bsize);
-    const totalBytes = Number(stats.blocks) * Number(stats.bsize);
+    const capacity = statfsSync(dataDir);
+    const freeBytes = Number(capacity.bavail) * Number(capacity.bsize);
+    const totalBytes = Number(capacity.blocks) * Number(capacity.bsize);
     return { ok: freeBytes > LOW_DISK_BYTES, freeBytes, totalBytes, lowDiskThreshold: LOW_DISK_BYTES };
   } catch (err) {
     return { ok: true, error: err.message, lowDiskThreshold: LOW_DISK_BYTES };
   }
 }
 
+const MIGRATION_API = {
+  execute: (sql) => client.execute(sql),
+  executeMultiple: (sql) => client.executeMultiple(sql),
+  all: (sql, ...params) => all(sql, ...params),
+  batch: (statements) => client.batch(statements, "write"),
+};
+
+/** Resolves once the schema is up to date. Awaited before the app serves traffic. */
+export const ready = runMigrations(MIGRATION_API).then((applied) => {
+  if (applied.length) console.log(`[db] applied migrations: ${applied.join(", ")}`);
+  return applied;
+});
+
+export const schemaVersion = () => migrationVersion(MIGRATION_API);
+
 export function databaseSize() {
+  if (isRemoteDatabase) return 0;
   try {
-    return statSync(DB_PATH).size;
+    return statSync(LOCAL_DB_PATH).size;
   } catch {
     return 0;
   }
 }
+
+/** Exposed for migrations that need to inspect the schema. */
+export const migrationApi = MIGRATION_API;

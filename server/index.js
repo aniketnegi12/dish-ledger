@@ -1,5 +1,5 @@
 import { createApp } from "./app.js";
-import { DB_PATH, checkpoint, dataDir, diskStatus } from "./db.js";
+import { DATABASE_URL, checkpoint, diskStatus, isRemoteDatabase } from "./db.js";
 import { pruneSessions } from "./auth.js";
 import { startBackupScheduler } from "./backup.js";
 import { installProcessHandlers, log } from "./log.js";
@@ -15,25 +15,27 @@ const HOST = process.env.HOST || (isProd ? "0.0.0.0" : "127.0.0.1");
 
 installProcessHandlers();
 
-const app = createApp();
+const app = await createApp();
 
 const server = app.listen(PORT, HOST, () => {
-  log.info("listening", { host: HOST, port: PORT, mode: isProd ? "production" : "development", db: DB_PATH, dataDir });
+  log.info("listening", {
+    host: HOST,
+    port: PORT,
+    mode: isProd ? "production" : "development",
+    storage: isRemoteDatabase ? "turso" : DATABASE_URL.replace(/^file:/, ""),
+  });
   const disk = diskStatus();
   if (disk.ok === false) {
-    log.warn("low disk space", { freeBytes: disk.freeBytes, threshold: disk.lowDiskThreshold, dataDir });
+    log.warn("low disk space", { freeBytes: disk.freeBytes, threshold: disk.lowDiskThreshold });
   }
 });
 
 startBackupScheduler();
 
 const pruneTimer = setInterval(() => {
-  try {
-    pruneSessions();
-    checkpoint();
-  } catch (err) {
-    log.error("maintenance failed", { error: err.message });
-  }
+  Promise.all([pruneSessions(), checkpoint()]).catch((err) =>
+    log.error("maintenance failed", { error: err.message }),
+  );
 }, 6 * 3600_000);
 pruneTimer.unref?.();
 

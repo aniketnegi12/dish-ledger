@@ -1,21 +1,33 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import path from "node:path";
-import { DB_PATH, all, dataDir, databaseSize, db, run, schemaVersion, tx } from "./db.js";
+import {
+  LOCAL_DB_PATH,
+  all,
+  client,
+  dataDir,
+  databaseSize,
+  get,
+  isRemoteDatabase,
+  run,
+  schemaVersion,
+  tx,
+} from "./db.js";
 
 /**
- * Backups of the ledger file.
+ * Backups.
  *
- * `VACUUM INTO` writes a consistent copy of the SQLite database without
- * stopping the app. Copies live on the mounted volume (fast restore) and are
- * optionally pushed to an S3-compatible bucket (survives losing the volume).
- * Configure the bucket with S3_BUCKET, S3_REGION, S3_ENDPOINT,
- * S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY and optionally S3_PREFIX.
+ *  - Local file database: `VACUUM INTO` a consistent copy on disk, pruned to
+ *    BACKUP_KEEP, optionally uploaded to an S3-compatible bucket.
+ *  - Remote database (Vercel + Turso): there is no local disk, so a JSON
+ *    snapshot is stored in the `ledger_snapshots` table inside the same
+ *    database. It can always be downloaded and restored from Settings.
  */
 
 export const backupDir = process.env.BACKUP_DIR || path.join(dataDir, "backups");
 const KEEP = Math.max(1, Number(process.env.BACKUP_KEEP || 14));
 const PREFIX = process.env.S3_PREFIX || "dish-ledger";
 const INTERVAL_HOURS = Math.max(1, Number(process.env.BACKUP_INTERVAL_HOURS || 24));
+const SNAPSHOT_KEEP = Math.max(1, Number(process.env.SNAPSHOT_KEEP || 5));
 
 let lastRun = null;
 let lastError = null;
@@ -48,7 +60,20 @@ function stamp() {
   return new Date().toISOString().replace(/[:]/g, "-").replace(/\..+$/, "").replace("T", "_");
 }
 
-export function listBackups() {
+async function listSnapshots() {
+  const rows = await all(
+    `SELECT id, reason, size_bytes, created_at FROM ledger_snapshots ORDER BY id DESC LIMIT 50`,
+  );
+  return rows.map((row) => ({
+    name: `snapshot-${row.id}.json`,
+    sizeBytes: Number(row.size_bytes),
+    createdAt: new Date(`${String(row.created_at).replace(" ", "T")}Z`).toISOString(),
+    reason: row.reason,
+  }));
+}
+
+export async function listBackups() {
+  if (isRemoteDatabase) return listSnapshots();
   if (!existsSync(backupDir)) return [];
   return readdirSync(backupDir)
     .filter((name) => name.endsWith(".db"))
@@ -60,10 +85,9 @@ export function listBackups() {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-function pruneBackups() {
-  const keep = listBackups().slice(0, KEEP);
-  const keepNames = new Set(keep.map((item) => item.name));
-  for (const entry of listBackups()) {
+async function pruneFileBackups() {
+  const keepNames = new Set((await listBackups()).slice(0, KEEP).map((item) => item.name));
+  for (const entry of await listBackups()) {
     if (!keepNames.has(entry.name)) {
       try {
         unlinkSync(path.join(backupDir, entry.name));
@@ -72,7 +96,13 @@ function pruneBackups() {
       }
     }
   }
-  return listBackups().length;
+}
+
+async function pruneSnapshots() {
+  const rows = await all(`SELECT id FROM ledger_snapshots ORDER BY id DESC`);
+  for (const row of rows.slice(SNAPSHOT_KEEP)) {
+    await run(`DELETE FROM ledger_snapshots WHERE id = ?`, row.id);
+  }
 }
 
 async function uploadBackup(filePath) {
@@ -80,14 +110,14 @@ async function uploadBackup(filePath) {
   if (!config) return { uploaded: false, reason: "offsite storage not configured" };
   try {
     const { S3Client, PutObjectCommand } = await import("@aws-sdk/client-s3");
-    const client = new S3Client({
+    const s3 = new S3Client({
       region: config.region,
       endpoint: config.endpoint,
       forcePathStyle: config.forcePathStyle,
       credentials: config.credentials,
     });
     const key = `${config.prefix}/${path.basename(filePath)}`;
-    await client.send(
+    await s3.send(
       new PutObjectCommand({
         Bucket: config.bucket,
         Key: key,
@@ -104,39 +134,54 @@ async function uploadBackup(filePath) {
 }
 
 export async function createBackup({ reason = "manual" } = {}) {
-  mkdirSync(backupDir, { recursive: true });
-  const name = `dish-ledger-${stamp()}.db`;
-  const filePath = path.join(backupDir, name);
+  lastRun = new Date().toISOString();
   try {
-    db.exec(`VACUUM INTO '${filePath.replace(/'/g, "''")}'`);
+    if (isRemoteDatabase) {
+      const payload = JSON.stringify(await exportLedger());
+      const result = await run(
+        `INSERT INTO ledger_snapshots (reason, payload, size_bytes) VALUES (?, ?, ?)`,
+        reason,
+        payload,
+        Buffer.byteLength(payload),
+      );
+      await pruneSnapshots();
+      lastError = null;
+      return {
+        name: `snapshot-${result.lastInsertRowid}.json`,
+        path: null,
+        sizeBytes: Buffer.byteLength(payload),
+        createdAt: lastRun,
+        reason,
+        uploaded: false,
+        remote: true,
+      };
+    }
+
+    mkdirSync(backupDir, { recursive: true });
+    const name = `dish-ledger-${stamp()}.db`;
+    const filePath = path.join(backupDir, name);
+    await client.execute(`VACUUM INTO '${filePath.replace(/'/g, "''")}'`);
+    const sizeBytes = statSync(filePath).size;
+    lastError = null;
+    const upload = await uploadBackup(filePath);
+    lastUpload = upload;
+    await pruneFileBackups();
+    return { name, path: filePath, sizeBytes, createdAt: lastRun, reason, ...upload };
   } catch (err) {
     lastError = err.message;
     throw err;
   }
-  const sizeBytes = statSync(filePath).size;
-  lastRun = new Date().toISOString();
-  lastError = null;
-  const upload = await uploadBackup(filePath);
-  lastUpload = upload;
-  pruneBackups();
-  return {
-    name,
-    path: filePath,
-    sizeBytes,
-    createdAt: lastRun,
-    reason,
-    ...upload,
-  };
 }
 
-export function backupStatus() {
-  const backups = listBackups();
+export async function backupStatus() {
+  const backups = await listBackups();
   return {
-    directory: backupDir,
-    databasePath: DB_PATH,
+    directory: isRemoteDatabase ? "ledger_snapshots (in database)" : backupDir,
+    databasePath: isRemoteDatabase ? "Turso / libSQL (remote)" : LOCAL_DB_PATH,
+    remote: isRemoteDatabase,
     databaseSizeBytes: databaseSize(),
-    schemaVersion: schemaVersion(db),
-    keep: KEEP,
+    schemaVersion: await schemaVersion(),
+    keep: isRemoteDatabase ? SNAPSHOT_KEEP : KEEP,
     intervalHours: INTERVAL_HOURS,
     count: backups.length,
     latest: backups[0] || null,
@@ -146,25 +191,33 @@ export function backupStatus() {
   };
 }
 
+/** Reads one stored snapshot payload (remote databases only). */
+export async function readSnapshot(name) {
+  const match = /^snapshot-(\d+)\.json$/.exec(String(name));
+  if (!match) return null;
+  const row = await get(`SELECT payload FROM ledger_snapshots WHERE id = ?`, Number(match[1]));
+  return row?.payload ?? null;
+}
+
 /* ------------------------------ full export ------------------------------ */
 
 const BUSINESS_TABLES = ["packages", "subscribers", "payments", "package_changes", "reminders", "audit_log"];
 
-export function exportLedger() {
+export async function exportLedger() {
   const tables = {};
   for (const table of BUSINESS_TABLES) {
-    tables[table] = all(`SELECT * FROM ${table} ORDER BY id`);
+    tables[table] = await all(`SELECT * FROM ${table} ORDER BY id`);
   }
   return {
     format: "dish-ledger-backup",
     version: 1,
     exportedAt: new Date().toISOString(),
-    schemaVersion: schemaVersion(db),
+    schemaVersion: await schemaVersion(),
     tables,
   };
 }
 
-export function importLedger(payload, actorId) {
+export async function importLedger(payload, actorId) {
   if (!payload || payload.format !== "dish-ledger-backup" || payload.version !== 1) {
     throw new Error("That file is not a Dish Ledger backup.");
   }
@@ -175,10 +228,10 @@ export function importLedger(payload, actorId) {
   }
 
   const counts = {};
-  tx(() => {
+  await tx(async () => {
     // Order matters: children before parents.
     for (const table of ["reminders", "package_changes", "payments", "subscribers", "packages", "audit_log"]) {
-      run(`DELETE FROM ${table}`);
+      await run(`DELETE FROM ${table}`);
     }
     for (const table of BUSINESS_TABLES) {
       const rows = tables[table];
@@ -187,15 +240,22 @@ export function importLedger(payload, actorId) {
         const keys = Object.keys(row).filter((key) => key !== "id");
         const columns = ["id", ...keys];
         const placeholders = columns.map(() => "?").join(", ");
-        run(
+        await run(
           `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${placeholders})`,
           row.id,
           ...keys.map((key) => row[key]),
         );
       }
     }
-    run(`DELETE FROM sqlite_sequence WHERE name IN (${BUSINESS_TABLES.map(() => "?").join(", ")})`, ...BUSINESS_TABLES);
-    run(
+    try {
+      await run(
+        `DELETE FROM sqlite_sequence WHERE name IN (${BUSINESS_TABLES.map(() => "?").join(", ")})`,
+        ...BUSINESS_TABLES,
+      );
+    } catch {
+      /* sqlite_sequence only exists once an AUTOINCREMENT row was inserted */
+    }
+    await run(
       `INSERT INTO audit_log (entity, entity_id, action, summary, actor_id) VALUES ('backup', NULL, 'restore', ?, ?)`,
       `Ledger restored from a JSON backup (${counts.subscribers} subscribers, ${counts.payments} receipts)`,
       actorId ?? null,
@@ -209,20 +269,19 @@ export function importLedger(payload, actorId) {
 
 const CHECK_EVERY_MS = 30 * 60_000;
 
-function isDue() {
-  const latest = listBackups()[0];
+async function isDue() {
+  const [latest] = await listBackups();
   if (!latest) return true;
   return Date.now() - new Date(latest.createdAt).getTime() > INTERVAL_HOURS * 3600_000;
 }
 
-/** Starts the periodic backup loop; safe to call once per process. */
 export function startBackupScheduler() {
-  mkdirSync(backupDir, { recursive: true });
+  if (!isRemoteDatabase) mkdirSync(backupDir, { recursive: true });
   const tick = async () => {
-    if (!isDue()) return;
     try {
-      await createBackup({ reason: "scheduled" });
-      console.log(`[backup] wrote ${listBackups()[0]?.name}`);
+      if (!(await isDue())) return;
+      const result = await createBackup({ reason: "scheduled" });
+      console.log(`[backup] wrote ${result.name}`);
     } catch (err) {
       lastError = err.message;
       console.error(`[backup] scheduled backup failed: ${err.message}`);

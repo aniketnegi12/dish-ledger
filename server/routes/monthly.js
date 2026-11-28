@@ -21,7 +21,7 @@ function shiftMonth(month, delta) {
 
 monthlyRouter.get(
   "/",
-  handler((req, res) => {
+  handler(async (req, res) => {
     const month = String(req.query.month || localToday().slice(0, 7));
     if (!MONTH_RE.test(month)) {
       throw badRequest("Month must look like YYYY-MM.", { month: "Invalid month" });
@@ -40,7 +40,7 @@ monthlyRouter.get(
     const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
     // One row per connection, with that month's receipts aggregated in SQL.
-    const rows = all(
+    const rows = await all(
       `SELECT s.id, s.name, s.vc_no, s.stb_no, s.status,
               pkg.name AS package_name, pkg.price_paise AS expected_paise,
               COALESCE(SUM(CASE WHEN pay.paid_on BETWEEN ? AND ? THEN pay.amount_paise END), 0) AS paid_paise,
@@ -112,13 +112,13 @@ monthlyRouter.get(
       const key = shiftMonth(month, -i);
       months.push({ month: key, collected: 0, receipts: 0 });
     }
-    const monthRow = get(
+    const monthRow = await get(
       `SELECT COALESCE(SUM(amount_paise),0) AS collected, COUNT(*) AS receipts
          FROM payments WHERE paid_on BETWEEN ? AND ?`,
       `${months[0].month}-01`,
       monthBounds(months[months.length - 1].month).end,
     );
-    const series = all(
+    const series = await all(
       `SELECT strftime('%Y-%m', paid_on) AS month,
               COALESCE(SUM(amount_paise),0) AS collected, COUNT(*) AS receipts
          FROM payments

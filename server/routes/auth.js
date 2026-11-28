@@ -28,20 +28,20 @@ const publicUser = (u) => ({
 authRouter.post(
   "/login",
   loginLimiter,
-  handler((req, res) => {
+  handler(async (req, res) => {
     const username = requireText(req.body?.username, "username", { max: 60, label: "Username" });
     const password = typeof req.body?.password === "string" ? req.body.password : "";
     if (!password) throw new HttpError(400, "Password is required.", { password: "Required" });
 
-    const user = get(`SELECT * FROM users WHERE username = ?`, username);
+    const user = await get(`SELECT * FROM users WHERE username = ?`, username);
     if (!user || !verifyPassword(password, user.password_hash)) {
       noteLoginFailure(req.loginAttemptKey);
       throw new HttpError(401, "Invalid username or password.");
     }
     noteLoginSuccess(req.loginAttemptKey);
-    const { token } = createSession(user.id);
+    const { token } = await createSession(user.id);
     sessionCookie(res, token, 7 * 24 * 3600);
-    audit({
+    await audit({
       entity: "auth",
       entityId: user.id,
       action: "login",
@@ -54,13 +54,13 @@ authRouter.post(
 
 authRouter.post(
   "/logout",
-  handler((req, res) => {
+  handler(async (req, res) => {
     const token = parseCookies(req.headers.cookie).dl_session;
-    const user = currentUser(req);
-    destroySession(token);
+    const user = await currentUser(req);
+    await destroySession(token);
     clearSessionCookie(res);
     if (user) {
-      audit({
+      await audit({
         entity: "auth",
         entityId: user.id,
         action: "logout",
@@ -74,8 +74,8 @@ authRouter.post(
 
 authRouter.get(
   "/me",
-  handler((req, res) => {
-    const user = currentUser(req);
+  handler(async (req, res) => {
+    const user = await currentUser(req);
     res.json({ user: user ? publicUser(user) : null });
   }),
 );
@@ -83,10 +83,10 @@ authRouter.get(
 authRouter.post(
   "/password",
   requireAuth,
-  handler((req, res) => {
+  handler(async (req, res) => {
     const current = String(req.body?.currentPassword || "");
     const next = String(req.body?.newPassword || "");
-    const user = get(`SELECT * FROM users WHERE id = ?`, req.user.id);
+    const user = await get(`SELECT * FROM users WHERE id = ?`, req.user.id);
     if (!user || !verifyPassword(current, user.password_hash)) {
       throw new HttpError(400, "Current password is incorrect.", {
         currentPassword: "Incorrect password",
@@ -97,11 +97,11 @@ authRouter.post(
         newPassword: "At least 8 characters",
       });
     }
-    run(`UPDATE users SET password_hash = ? WHERE id = ?`, hashPassword(next), user.id);
-    run(`DELETE FROM sessions WHERE user_id = ?`, user.id);
-    const { token } = createSession(user.id);
+    await run(`UPDATE users SET password_hash = ? WHERE id = ?`, hashPassword(next), user.id);
+    await run(`DELETE FROM sessions WHERE user_id = ?`, user.id);
+    const { token } = await createSession(user.id);
     sessionCookie(res, token, 7 * 24 * 3600);
-    audit({
+    await audit({
       entity: "auth",
       entityId: user.id,
       action: "password_change",

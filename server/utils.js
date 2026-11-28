@@ -112,10 +112,11 @@ export function requireEnum(value, field, allowed, { optional = false, fallback 
   return value;
 }
 
-/** Route wrapper so thrown HttpErrors become clean JSON responses. */
+/** Route wrapper so thrown (or rejected) errors become clean JSON responses. */
 export const handler = (fn) => (req, res, next) => {
   try {
-    fn(req, res, next);
+    const result = fn(req, res, next);
+    if (result && typeof result.then === "function") result.catch(next);
   } catch (err) {
     next(err);
   }

@@ -19,7 +19,7 @@ export const paymentsRouter = Router();
 
 paymentsRouter.get(
   "/",
-  handler((req, res) => {
+  handler(async (req, res) => {
     const page = Math.max(1, Number(req.query.page) || 1);
     const pageSize = Math.min(200, Math.max(5, Number(req.query.pageSize) || 25));
     const search = String(req.query.search || "").trim();
@@ -48,12 +48,12 @@ paymentsRouter.get(
     }
     const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-    const totalRow = get(
+    const totalRow = await get(
       `SELECT COUNT(*) AS n, COALESCE(SUM(p.amount_paise),0) AS sum
          FROM payments p JOIN subscribers s ON s.id = p.subscriber_id ${clause}`,
       ...params,
     );
-    const rows = all(
+    const rows = await all(
       `SELECT p.*, s.name AS subscriber_name, s.vc_no, pkg.name AS package_name,
               u.display_name AS recorded_by_name
          FROM payments p
@@ -81,7 +81,7 @@ paymentsRouter.get(
 
 paymentsRouter.post(
   "/",
-  handler((req, res) => {
+  handler(async (req, res) => {
     const body = req.body || {};
     const subscriberId = requireId(body.subscriberId, "subscriberId");
     const amountPaise = parseAmountPaise(body.amount, "amount");
@@ -104,7 +104,7 @@ paymentsRouter.post(
       });
     }
 
-    const result = recordPaymentCore(
+    const result = await recordPaymentCore(
       {
         subscriberId,
         amountPaise,
@@ -121,7 +121,7 @@ paymentsRouter.post(
       req.user.id,
     );
 
-    const payment = get(
+    const payment = await get(
       `SELECT p.*, s.name AS subscriber_name, s.vc_no, pkg.name AS package_name,
               u.display_name AS recorded_by_name
          FROM payments p
@@ -135,23 +135,23 @@ paymentsRouter.post(
     res.status(201).json({
       ...result,
       payment: mapPayment(payment),
-      subscriber: mapSubscriber(subscriberRow(subscriberId)),
+      subscriber: mapSubscriber(await subscriberRow(subscriberId)),
     });
   }),
 );
 
 paymentsRouter.delete(
   "/:id",
-  handler((req, res) => {
+  handler(async (req, res) => {
     const id = requireId(req.params.id);
     if (req.user.role !== "admin") {
       throw new HttpError(403, "Only an admin can delete a payment.");
     }
-    const result = deletePaymentCore(id, req.user.id);
+    const result = await deletePaymentCore(id, req.user.id);
     res.json({
       ok: true,
       ...result,
-      subscriber: mapSubscriber(subscriberRow(result.subscriberId)),
+      subscriber: mapSubscriber(await subscriberRow(result.subscriberId)),
     });
   }),
 );

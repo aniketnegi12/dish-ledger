@@ -1,7 +1,15 @@
 import express from "express";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { DB_PATH, ROOT, databaseSize, diskStatus, schemaVersion } from "./db.js";
+import {
+  DATABASE_URL,
+  ROOT,
+  databaseSize,
+  diskStatus,
+  isRemoteDatabase,
+  ready,
+  schemaVersion,
+} from "./db.js";
 import { requireAuth, requireSameOrigin } from "./auth.js";
 import { authRouter } from "./routes/auth.js";
 import { dashboardRouter } from "./routes/dashboard.js";
@@ -19,16 +27,18 @@ import { alert, log, requestLogger } from "./log.js";
 import { backupStatus } from "./backup.js";
 
 /**
- * The Express application, independent of how it is hosted. `server/index.js`
- * listens on a port; there is no serverless entrypoint any more, because the
- * ledger needs one process and one disk.
+ * The Express application, independent of how it is hosted: `server/index.js`
+ * listens on a port, `api/index.js` is the Vercel function. Static files are
+ * served by the app locally and by Vercel's CDN in production.
  */
-export function createApp({ serveStatic = true } = {}) {
+export async function createApp({ serveStatic = true } = {}) {
+  await ready; // schema migrations must finish before any request is served
+
   const app = express();
   app.disable("x-powered-by");
 
-  // Behind a platform proxy (Render, Railway, Fly) the client address arrives in
-  // X-Forwarded-For; without this every visitor looks like the same proxy.
+  // Behind a platform proxy (Vercel, Render, Railway, Fly) the client address
+  // arrives in X-Forwarded-For; without this every visitor looks like the proxy.
   const trustProxy = process.env.TRUST_PROXY;
   app.set(
     "trust proxy",
@@ -49,20 +59,31 @@ export function createApp({ serveStatic = true } = {}) {
 
   app.use("/api", requireSameOrigin);
   app.use("/api/auth", authRouter);
-  app.get("/api/health", (_req, res) => {
-    const disk = diskStatus();
-    const backup = backupStatus();
-    const healthy = disk.ok !== false;
-    res.status(healthy ? 200 : 503).json({
-      ok: healthy,
-      db: path.basename(DB_PATH),
-      schemaVersion: schemaVersion(),
-      databaseSizeBytes: databaseSize(),
-      disk: { freeBytes: disk.freeBytes, totalBytes: disk.totalBytes, low: disk.ok === false },
-      backup: { count: backup.count, latest: backup.latest?.createdAt || null, offsite: backup.offsite.enabled },
-      uptimeSeconds: Math.round(process.uptime()),
-    });
-  });
+  app.get(
+    "/api/health",
+    async (_req, res, next) => {
+      try {
+        const disk = diskStatus();
+        const backup = await backupStatus();
+        const healthy = disk.ok !== false;
+        res.status(healthy ? 200 : 503).json({
+          ok: healthy,
+          storage: isRemoteDatabase ? "turso" : "file",
+          schemaVersion: await schemaVersion(),
+          databaseSizeBytes: databaseSize(),
+          disk: { freeBytes: disk.freeBytes, totalBytes: disk.totalBytes, low: disk.ok === false },
+          backup: {
+            count: backup.count,
+            latest: backup.latest?.createdAt || null,
+            offsite: backup.offsite.enabled,
+          },
+          uptimeSeconds: Math.round(process.uptime()),
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
   app.use("/api/dashboard", requireAuth, dashboardRouter);
   app.use("/api/subscribers", requireAuth, subscribersRouter);
   app.use("/api/payments", requireAuth, paymentsRouter);
@@ -94,9 +115,8 @@ export function createApp({ serveStatic = true } = {}) {
         .send(
           `<body style="font-family:system-ui;background:#070b17;color:#e8ecff;padding:40px">
              <h2>Dish Ledger API is running</h2>
-             <p>The web UI is served separately. Run <code>npm run build</code> and
-             <code>npm start</code> for a single-server deploy, or <code>npm run dev</code>
-             and open <code>http://localhost:5173</code>.</p>
+             <p>Storage: <code>${isRemoteDatabase ? "Turso (remote)" : "local file"}</code></p>
+             <p>The web UI is served separately in this mode.</p>
            </body>`,
         );
     });
@@ -117,14 +137,15 @@ export function createApp({ serveStatic = true } = {}) {
       method: req.method,
       path: req.originalUrl,
       error: err?.message,
+      db: DATABASE_URL.startsWith("file:") ? "file" : "remote",
     });
     alert(`500 on ${req.method} ${req.originalUrl}`, { requestId: req.id, error: err?.message });
     res.status(500).json({ error: "Something went wrong on the server." });
   });
 
-  // Creates the admin user and demo packages on a fresh database, so a new
+  // Creates the admin user and default packages on a fresh database, so a new
   // deployment can be signed into immediately.
-  ensureSeed();
+  await ensureSeed();
 
   return app;
 }

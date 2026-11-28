@@ -21,22 +21,22 @@ export function verifyPassword(password, stored) {
 
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 
-export function createSession(userId) {
+export async function createSession(userId) {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 86400_000).toISOString();
-  run(
+  await run(
     `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)`,
     sha256(token),
     userId,
     expiresAt,
   );
   // Opportunistic garbage collection keeps the table bounded.
-  run(`DELETE FROM sessions WHERE expires_at < datetime('now')`);
+  await run(`DELETE FROM sessions WHERE expires_at < datetime('now')`);
   return { token, expiresAt };
 }
 
-export function destroySession(token) {
-  if (token) run(`DELETE FROM sessions WHERE token_hash = ?`, sha256(token));
+export async function destroySession(token) {
+  if (token) await run(`DELETE FROM sessions WHERE token_hash = ?`, sha256(token));
 }
 
 export function parseCookies(header = "") {
@@ -63,34 +63,41 @@ export function clearSessionCookie(res) {
   sessionCookie(res, "", 0);
 }
 
-export function currentUser(req) {
+export async function currentUser(req) {
   const token = parseCookies(req.headers.cookie).dl_session;
   if (!token) return null;
-  const row = get(
+  return get(
     `SELECT u.id, u.username, u.display_name, u.role, s.expires_at
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token_hash = ? AND s.expires_at > datetime('now')`,
     sha256(token),
   );
-  return row || null;
 }
 
-export function requireAuth(req, res, next) {
-  const user = currentUser(req);
-  if (!user) return res.status(401).json({ error: "Not signed in." });
-  req.user = user;
-  next();
+export async function requireAuth(req, res, next) {
+  try {
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: "Not signed in." });
+    req.user = user;
+    next();
+  } catch (err) {
+    next(err);
+  }
 }
 
 /** Same as requireAuth, but rejects anyone whose role is not `admin`. */
-export function requireAdmin(req, res, next) {
-  const user = currentUser(req);
-  if (!user) return res.status(401).json({ error: "Not signed in." });
-  if (user.role !== "admin") {
-    return res.status(403).json({ error: "Only an administrator can do that." });
+export async function requireAdmin(req, res, next) {
+  try {
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: "Not signed in." });
+    if (user.role !== "admin") {
+      return res.status(403).json({ error: "Only an administrator can do that." });
+    }
+    req.user = user;
+    next();
+  } catch (err) {
+    next(err);
   }
-  req.user = user;
-  next();
 }
 
 /**
@@ -143,8 +150,8 @@ export function noteLoginSuccess(key) {
   if (key) attempts.delete(key);
 }
 
-export function pruneSessions() {
-  const { changes } = run(`DELETE FROM sessions WHERE expires_at < datetime('now')`);
+export async function pruneSessions() {
+  const { changes } = await run(`DELETE FROM sessions WHERE expires_at < datetime('now')`);
   return Number(changes);
 }
 
