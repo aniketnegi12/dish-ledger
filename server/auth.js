@@ -1,0 +1,142 @@
+import { randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
+import { all, get, run } from "./db.js";
+
+const SCRYPT_KEYLEN = 64;
+export const SESSION_COOKIE = "dl_session";
+const SESSION_TTL_DAYS = 7;
+
+export function hashPassword(password) {
+  const salt = randomBytes(16).toString("hex");
+  const hash = scryptSync(password, salt, SCRYPT_KEYLEN).toString("hex");
+  return `scrypt:${salt}:${hash}`;
+}
+
+export function verifyPassword(password, stored) {
+  const [scheme, salt, hash] = String(stored || "").split(":");
+  if (scheme !== "scrypt" || !salt || !hash) return false;
+  const expected = Buffer.from(hash, "hex");
+  const actual = scryptSync(password, salt, expected.length);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+const sha256 = (value) => createHash("sha256").update(value).digest("hex");
+
+export function createSession(userId) {
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 86400_000).toISOString();
+  run(
+    `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)`,
+    sha256(token),
+    userId,
+    expiresAt,
+  );
+  // Opportunistic garbage collection keeps the table bounded.
+  run(`DELETE FROM sessions WHERE expires_at < datetime('now')`);
+  return { token, expiresAt };
+}
+
+export function destroySession(token) {
+  if (token) run(`DELETE FROM sessions WHERE token_hash = ?`, sha256(token));
+}
+
+export function parseCookies(header = "") {
+  const out = {};
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx < 0) continue;
+    const key = part.slice(0, idx).trim();
+    if (!key) continue;
+    out[key] = decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return out;
+}
+
+export function sessionCookie(res, token, maxAgeSeconds) {
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  res.setHeader(
+    "Set-Cookie",
+    `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}${secure}`,
+  );
+}
+
+export function clearSessionCookie(res) {
+  sessionCookie(res, "", 0);
+}
+
+export function currentUser(req) {
+  const token = parseCookies(req.headers.cookie).dl_session;
+  if (!token) return null;
+  const row = get(
+    `SELECT u.id, u.username, u.display_name, u.role, s.expires_at
+       FROM sessions s JOIN users u ON u.id = s.user_id
+      WHERE s.token_hash = ? AND s.expires_at > datetime('now')`,
+    sha256(token),
+  );
+  return row || null;
+}
+
+export function requireAuth(req, res, next) {
+  const user = currentUser(req);
+  if (!user) return res.status(401).json({ error: "Not signed in." });
+  req.user = user;
+  next();
+}
+
+/**
+ * Cookie is SameSite=Strict, and mutating requests must also carry a JSON
+ * body and (when the browser sends one) a matching Origin header.
+ */
+export function requireSameOrigin(req, res, next) {
+  if (req.method === "GET" || req.method === "HEAD") return next();
+  const origin = req.headers.origin;
+  if (!origin) return next();
+  try {
+    const host = new URL(origin).host;
+    if (host !== req.headers.host) {
+      return res.status(403).json({ error: "Cross-origin request blocked." });
+    }
+  } catch {
+    return res.status(403).json({ error: "Invalid origin." });
+  }
+  next();
+}
+
+const attempts = new Map();
+
+export function loginLimiter(req, res, next) {
+  const key = `${req.ip}|${String(req.body?.username || "").toLowerCase()}`;
+  const now = Date.now();
+  const entry = attempts.get(key);
+  if (entry && entry.resetAt > now && entry.count >= 8) {
+    const retry = Math.ceil((entry.resetAt - now) / 1000);
+    res.setHeader("Retry-After", String(retry));
+    return res.status(429).json({ error: `Too many attempts. Try again in ${retry}s.` });
+  }
+  req.loginAttemptKey = key;
+  next();
+}
+
+export function noteLoginFailure(key) {
+  if (!key) return;
+  const now = Date.now();
+  const entry = attempts.get(key);
+  if (!entry || entry.resetAt <= now) {
+    attempts.set(key, { count: 1, resetAt: now + 15 * 60_000 });
+  } else {
+    entry.count += 1;
+  }
+  if (attempts.size > 5000) attempts.clear();
+}
+
+export function noteLoginSuccess(key) {
+  if (key) attempts.delete(key);
+}
+
+export function pruneSessions() {
+  const { changes } = run(`DELETE FROM sessions WHERE expires_at < datetime('now')`);
+  return Number(changes);
+}
+
+export function listUsers() {
+  return all(`SELECT id, username, display_name, role, created_at FROM users ORDER BY id`);
+}

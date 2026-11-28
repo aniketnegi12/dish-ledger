@@ -1,0 +1,201 @@
+import { all, audit, get, run, tx } from "./db.js";
+import { hashPassword } from "./auth.js";
+import { recordPaymentCore } from "./ledger.js";
+import { addDays, localToday } from "./utils.js";
+
+const DEFAULT_PACKAGES = [
+  {
+    name: "Dish Family",
+    price_paise: 25000,
+    duration_days: 30,
+    channels: 120,
+    description: "Everyday entertainment: Hindi GEC, news, music and kids.",
+  },
+  {
+    name: "Dish Super Family",
+    price_paise: 35000,
+    duration_days: 30,
+    channels: 180,
+    description: "Family pack plus movies and regional entertainment.",
+  },
+  {
+    name: "Dish Max HD",
+    price_paise: 49000,
+    duration_days: 30,
+    channels: 240,
+    description: "HD sports, movies and infotainment bundle.",
+  },
+  {
+    name: "Zing Super FTA",
+    price_paise: 15000,
+    duration_days: 30,
+    channels: 75,
+    description: "Free-to-air essentials with popular Hindi channels.",
+  },
+];
+
+export const ADMIN_USERNAME = process.env.ADMIN_USERNAME || "admin";
+export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
+
+function seedUsers() {
+  const count = get(`SELECT COUNT(*) AS n FROM users`);
+  if (Number(count.n) > 0) return false;
+  run(
+    `INSERT INTO users (username, display_name, password_hash, role) VALUES (?, ?, ?, 'admin')`,
+    ADMIN_USERNAME,
+    "Shop Admin",
+    hashPassword(ADMIN_PASSWORD),
+  );
+  return true;
+}
+
+function seedPackages() {
+  const count = get(`SELECT COUNT(*) AS n FROM packages`);
+  if (Number(count.n) > 0) return;
+  for (const pkg of DEFAULT_PACKAGES) {
+    run(
+      `INSERT INTO packages (name, price_paise, duration_days, channels, description) VALUES (?, ?, ?, ?, ?)`,
+      pkg.name,
+      pkg.price_paise,
+      pkg.duration_days,
+      pkg.channels,
+      pkg.description,
+    );
+  }
+}
+
+function seedDemo() {
+  if (process.env.SEED_DEMO === "false") return;
+  const count = get(`SELECT COUNT(*) AS n FROM subscribers`);
+  if (Number(count.n) > 0) return;
+
+  const packages = all(`SELECT * FROM packages ORDER BY price_paise`);
+  if (!packages.length) return;
+  const byName = (name) => packages.find((p) => p.name === name) || packages[0];
+  const today = localToday();
+
+  const people = [
+    {
+      name: "Ramesh Kumar",
+      vcNo: "VC-10231",
+      stbNo: "STB-8890123",
+      mobile: "9811023456",
+      address: "House 42, Sector 12, Dwarka",
+      pkg: byName("Dish Super Family"),
+      payments: [42, 12],
+      amount: 350,
+    },
+    {
+      name: "Sunita Devi",
+      vcNo: "VC-10232",
+      stbNo: "STB-8890124",
+      mobile: "9871456780",
+      address: "B-17, Lajpat Nagar II",
+      pkg: byName("Dish Family"),
+      payments: [44],
+      amount: 250,
+    },
+    {
+      name: "Imran Khan",
+      vcNo: "VC-10233",
+      stbNo: "STB-8890125",
+      mobile: "9953001122",
+      address: "Flat 8C, Okhla Phase 1",
+      pkg: byName("Dish Family"),
+      payments: [28],
+      amount: 250,
+    },
+    {
+      name: "Priya Sharma",
+      vcNo: "VC-10234",
+      stbNo: "STB-8890126",
+      mobile: "9899887766",
+      address: "22, Rohini Sector 7",
+      pkg: byName("Zing Super FTA"),
+      payments: [95],
+      amount: 150,
+      status: "deactivated",
+    },
+    {
+      name: "Mahesh Patel",
+      vcNo: "VC-10235",
+      stbNo: "STB-8890127",
+      mobile: "9711223344",
+      address: "Shop 4, Karol Bagh Market",
+      pkg: byName("Dish Max HD"),
+      payments: [30, 0],
+      amount: 490,
+    },
+    {
+      name: "Anjali Verma",
+      vcNo: "VC-10236",
+      stbNo: "STB-8890128",
+      mobile: "9812345678",
+      address: "C-9, Vasant Kunj",
+      pkg: byName("Dish Super Family"),
+      payments: [5],
+      amount: 350,
+    },
+  ];
+
+  const admin = get(`SELECT id FROM users ORDER BY id LIMIT 1`);
+
+  for (const person of people) {
+    tx(() => {
+      const info = run(
+        `INSERT INTO subscribers
+          (name, vc_no, stb_no, mobile, address, status, package_id, activation_date, next_renewal_date)
+         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, NULL)`,
+        person.name,
+        person.vcNo,
+        person.stbNo,
+        person.mobile,
+        person.address,
+        person.pkg.id,
+        addDays(today, -120),
+      );
+      const id = Number(info.lastInsertRowid);
+      for (const daysAgo of person.payments) {
+        recordPaymentCore(
+          {
+            subscriberId: id,
+            amountPaise: person.amount * 100,
+            packageId: person.pkg.id,
+            paidOn: addDays(today, -daysAgo),
+            method: daysAgo % 2 ? "cash" : "upi",
+            note: daysAgo === 0 ? "Renewal at counter" : null,
+          },
+          admin?.id ?? null,
+        );
+      }
+      if (person.status === "deactivated") {
+        run(`UPDATE subscribers SET status = 'deactivated' WHERE id = ?`, id);
+      }
+      audit({
+        entity: "subscriber",
+        entityId: id,
+        action: "create",
+        summary: `${person.name} added (demo record)`,
+        actorId: admin?.id ?? null,
+      });
+    });
+  }
+}
+
+export function ensureSeed() {
+  const createdAdmin = seedUsers();
+  seedPackages();
+  seedDemo();
+  return { createdAdmin };
+}
+
+const isDirectRun = process.argv[1] && process.argv[1].endsWith("seed.js");
+if (isDirectRun) {
+  const { createdAdmin } = ensureSeed();
+  console.log(
+    createdAdmin
+      ? `Admin created — username "${ADMIN_USERNAME}", password "${ADMIN_PASSWORD}". Change it after signing in.`
+      : "Seed complete. Existing data was left untouched.",
+  );
+  console.log(`Database: ${process.env.DB_PATH || "data/dish-ledger.db"}`);
+}
