@@ -7,11 +7,14 @@ import { pruneSessions } from "./auth.js";
 const requestedPort = Number(process.env.PORT);
 const PORT = Number.isInteger(requestedPort) && requestedPort > 0 ? requestedPort : 3001;
 const isProd = process.env.NODE_ENV === "production";
+// Local development stays on loopback; a container platform must accept traffic
+// from its proxy, so production listens on every interface.
+const HOST = process.env.HOST || (isProd ? "0.0.0.0" : "127.0.0.1");
 
 const app = createApp();
 
-const server = app.listen(PORT, "127.0.0.1", () => {
-  console.log(`Dish Ledger listening on http://127.0.0.1:${PORT} (${isProd ? "production" : "development"})`);
+const server = app.listen(PORT, HOST, () => {
+  console.log(`Dish Ledger listening on http://${HOST}:${PORT} (${isProd ? "production" : "development"})`);
   console.log(`Database: ${DB_PATH}`);
 });
 

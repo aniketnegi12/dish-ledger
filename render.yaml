@@ -1,0 +1,27 @@
+# Render blueprint: one web service + one persistent disk.
+#
+# The whole point of this file is `disk:`. Vercel runs the API in throwaway
+# serverless instances, so the SQLite ledger (including login sessions) was
+# re-created on every cold start and each request could land on a different
+# copy. A mounted volume is a single, permanent file that survives deploys and
+# restarts, which is what a SQLite-backed app needs.
+#
+# Deploy: Render Dashboard -> New + -> Blueprint -> pick this repo -> Apply.
+services:
+  - type: web
+    name: dish-ledger
+    runtime: docker
+    plan: starter # disks need a paid instance type
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    disk:
+      name: dish-ledger-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /var/data
