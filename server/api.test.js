@@ -59,7 +59,13 @@ test("health reports database, schema and disk without a login", async () => {
 });
 
 test("protected endpoints reject a signed-out browser", async () => {
-  for (const pathname of ["/api/subscribers", "/api/dashboard/summary", "/api/activity", "/api/reminders"]) {
+  for (const pathname of [
+    "/api/subscribers",
+    "/api/dashboard/summary",
+    "/api/analytics",
+    "/api/activity",
+    "/api/reminders",
+  ]) {
     const res = await call(pathname, { auth: false });
     assert.equal(res.status, 401, `${pathname} should be 401`);
   }
@@ -129,6 +135,22 @@ test("the counter flow creates a connection, takes payment and follows the ledge
   const dashboard = await call("/api/dashboard/summary");
   assert.equal(dashboard.status, 200);
   assert.ok(dashboard.json.stats.total >= 1);
+});
+
+test("analytics reports a 12-month collection series and consistent arrears buckets", async () => {
+  const res = await call("/api/analytics");
+  assert.equal(res.status, 200);
+  assert.equal(res.json.months.length, 12);
+  assert.ok(res.json.months.every((month) => typeof month.collected === "number"));
+  assert.deepEqual(
+    res.json.aging.map((bucket) => bucket.bucket),
+    ["0-30", "31-60", "61-90", "90+"],
+  );
+  assert.equal(
+    res.json.aging.reduce((total, bucket) => total + bucket.connections, 0),
+    res.json.stats.overdue,
+  );
+  assert.ok(res.json.worst.length <= 8);
 });
 
 test("reminders list who is due and record who was contacted", async () => {

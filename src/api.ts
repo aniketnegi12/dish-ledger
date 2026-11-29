@@ -1,5 +1,6 @@
 import type {
   ActivityPage,
+  AnalyticsReport,
   BackupStatus,
   DashboardSummary,
   MonthlyReport,
@@ -120,6 +121,7 @@ export const api = {
       }),
   },
   dashboard: () => request<DashboardSummary>("/dashboard/summary"),
+  analytics: () => request<AnalyticsReport>("/analytics"),
   subscribers: {
     list: (params: {
       page?: number;

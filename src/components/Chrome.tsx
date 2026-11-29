@@ -117,15 +117,15 @@ export function CookieBanner() {
       <div className="cookie-banner__body">
         <strong>Cookies, kept boring</strong>
         <p>
-          We use one essential session cookie to keep you signed in. Nothing else, unless you allow anonymous
-          product analytics.
+          One essential session cookie keeps you signed in. If you allow analytics, Google Analytics 4 receives
+          page views only — never subscriber or payment details.
         </p>
         <details className="cookie-banner__details">
           <summary>What is stored?</summary>
           <ul>
             <li>A signed session cookie for the server.</li>
             <li>Theme, consent and campaign source saved in this browser only.</li>
-            <li>No third-party trackers, no advertising pixels.</li>
+            <li>Google Analytics 4 loads only after you allow analytics; advertising storage stays off.</li>
           </ul>
         </details>
       </div>
@@ -134,7 +134,7 @@ export function CookieBanner() {
           Essential only
         </button>
         <button type="button" className="btn btn--primary btn--small" onClick={() => choose("all")}>
-          Accept all
+          Allow analytics
         </button>
       </div>
     </aside>
