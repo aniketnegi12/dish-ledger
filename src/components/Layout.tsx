@@ -40,7 +40,9 @@ const NAV = [
 
 const NAV_MORE = [
   { to: "/subscribers", label: "All connections", icon: IconUsers, end: true },
+  { to: "/analytics", label: "Analytics", icon: IconTrend, end: false },
   { to: "/activity", label: "Activity", icon: IconTrend, end: false },
+  { to: "/backup", label: "Backup", icon: IconShield, end: false },
   { to: "/settings", label: "Settings", icon: IconShield, end: false },
   { to: "/help", label: "Help & FAQ", icon: IconHelp, end: false },
   { to: "/readiness", label: "Launch check", icon: IconRocket, end: false },

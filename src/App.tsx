@@ -6,6 +6,8 @@ import type { User } from "./types";
 import Layout from "./components/Layout";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
+import Analytics from "./pages/Analytics";
+import Backup from "./pages/Backup";
 import AddSubscriber from "./pages/AddSubscriber";
 import SubscriberDetail from "./pages/SubscriberDetail";
 import Payments from "./pages/Payments";
@@ -20,6 +22,26 @@ import Settings from "./pages/Settings";
 import { BackToTop, CookieBanner, FloatingContact, ScrollProgress, SkipLink } from "./components/Chrome";
 import { useScrollProgress, useScrolledPast } from "./hooks";
 import { IconAlert, IconCheck, IconClose } from "./components/Icons";
+import { CONSENT_CHANGE_EVENT, readConsent } from "./lib/prefs";
+import { updateProductAnalytics } from "./lib/productAnalytics";
+
+function ProductAnalytics() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    updateProductAnalytics(readConsent(), pathname);
+  }, [pathname]);
+
+  useEffect(() => {
+    const onConsentChange = () => {
+      updateProductAnalytics(readConsent(), window.location.pathname);
+    };
+    window.addEventListener(CONSENT_CHANGE_EVENT, onConsentChange);
+    return () => window.removeEventListener(CONSENT_CHANGE_EVENT, onConsentChange);
+  }, []);
+
+  return null;
+}
 
 /* ---------------------------------- auth --------------------------------- */
 
@@ -180,6 +202,7 @@ export default function App() {
         </div>
         <SkipLink />
         <ScrollProgress value={progress} />
+        <ProductAnalytics />
         <Routes>
           <Route
             path="/login"
@@ -197,6 +220,8 @@ export default function App() {
             }
           >
             <Route path="/" element={<Dashboard />} />
+            <Route path="/analytics" element={<Analytics />} />
+            <Route path="/backup" element={<Backup />} />
             <Route path="/subscribers" element={<Browse />} />
             <Route path="/subscribers/new" element={<AddSubscriber />} />
             <Route path="/subscribers/:id" element={<SubscriberDetail />} />

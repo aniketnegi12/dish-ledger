@@ -69,7 +69,7 @@ const FAQS: Faq[] = [
     id: "cookies",
     question: "What do the cookie choices actually change?",
     answer:
-      "Essential-only keeps the single signed session cookie needed to stay logged in. Accepting all simply records consent for anonymous product analytics; nothing is sent anywhere today, and you can change the choice below at any time.",
+      "Essential-only keeps the signed session cookie needed to stay logged in. Allow analytics loads Google Analytics 4 and sends page views only; subscriber names, payment details and other ledger records are never sent. You can change your choice below at any time.",
   },
   {
     id: "password",
@@ -111,7 +111,7 @@ export default function Help() {
     setConsent(next);
     toast({
       title: "Cookie preference updated",
-      message: next === "all" ? "Anonymous analytics allowed." : "Only the essential session cookie will be used.",
+      message: next === "all" ? "Google Analytics page views are enabled." : "Only the essential session cookie will be used.",
       tone: "info",
     });
   };
@@ -196,7 +196,7 @@ export default function Help() {
             </header>
             <div className="consent-row">
               <span className={`pill ${consent ? "pill--good" : "pill--muted"}`}>
-                <IconCheck size={13} /> {consent ? (consent === "all" ? "All cookies" : "Essential only") : "Not chosen"}
+                <IconCheck size={13} /> {consent ? (consent === "all" ? "Analytics enabled" : "Essential only") : "Not chosen"}
               </span>
               <div className="consent-actions">
                 <button
@@ -211,7 +211,7 @@ export default function Help() {
                   className={`btn btn--ghost btn--small ${consent === "all" ? "is-selected" : ""}`}
                   onClick={() => chooseConsent("all")}
                 >
-                  All
+                  Allow analytics
                 </button>
               </div>
             </div>
@@ -223,6 +223,10 @@ export default function Help() {
               <li>
                 <strong>Theme &amp; consent</strong>
                 <span>Saved in localStorage on this browser.</span>
+              </li>
+              <li>
+                <strong>Product analytics</strong>
+                <span>{consent === "all" ? "GA4 page views only; no ledger details." : "Off unless you allow analytics."}</span>
               </li>
               <li>
                 <strong>Campaign source</strong>

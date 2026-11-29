@@ -112,6 +112,30 @@ export type DashboardSummary = {
   packages: { id: number; name: string; price: number; connections: number; revenue: number }[];
 };
 
+export type AnalyticsReport = {
+  today: string;
+  stats: {
+    collectedThisMonth: number;
+    receiptsThisMonth: number;
+    expectedThisMonth: number;
+    collectionRate: number;
+    lifetimeCollected: number;
+    overdue: number;
+    total: number;
+    active: number;
+  };
+  months: { month: string; collected: number; receipts: number }[];
+  aging: { bucket: "0-30" | "31-60" | "61-90" | "90+"; connections: number; value: number }[];
+  packages: { id: number; name: string; connections: number; collected: number }[];
+  worst: {
+    id: number;
+    name: string;
+    vcNo: string;
+    nextRenewalDate: string;
+    due: number;
+  }[];
+};
+
 export type SubscriberPage = {
   items: Subscriber[];
   total: number;

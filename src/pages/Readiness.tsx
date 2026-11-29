@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { api } from "../api";
 import CopyButton from "../components/CopyButton";
 import { IconAlert, IconCheck, IconClose, IconRefresh, IconRocket } from "../components/Icons";
 import { useDocumentTitle } from "../hooks";
-import { APP_VERSION, BUILD_TIME, readConsent } from "../lib/prefs";
+import { APP_VERSION, BUILD_TIME, readConsent, readTheme } from "../lib/prefs";
+import { waitForProductAnalytics } from "../lib/productAnalytics";
 
 type Status = "go" | "no-go";
 
@@ -30,7 +32,7 @@ function stylesheetContains(needle: string): boolean {
   return false;
 }
 
-function runChecks(): Check[] {
+async function runChecks(): Promise<Check[]> {
   const title = document.title || "";
   const description =
     document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content || "";
@@ -57,7 +59,32 @@ function runChecks(): Check[] {
   const hasPrintStyles = stylesheetContains("@media print");
   const hasReducedMotion = stylesheetContains("prefers-reduced-motion");
   const supportsGlass = typeof CSS !== "undefined" && CSS.supports("backdrop-filter", "blur(4px)");
-  const hasAnalytics = Boolean((window as unknown as { gtag?: unknown; dataLayer?: unknown }).gtag);
+  const styles = getComputedStyle(document.documentElement);
+  const theme = readTheme();
+  const expectedPalette =
+    theme === "light"
+      ? ["#f3f4ef", "#e5e7df", "#245b40", "#b52d3a", "#292d2a", "#687168", "#d3d8ce", "#dce2d8"]
+      : ["#171b19", "#222925", "#245b40", "#b52d3a", "#e9ece5", "#aab2a9", "#39423b", "#2d3730"];
+  const palette = ["--bg", "--surface", "--accent", "--accent-2", "--text", "--muted", "--border", "--hover"].map(
+    (name) => styles.getPropertyValue(name).trim().toLowerCase(),
+  );
+  const paletteMatches = palette.every((value, index) => value === expectedPalette[index]);
+  const topbar = document.querySelector<HTMLElement>(".topbar");
+  const sidebar = document.querySelector<HTMLElement>(".sidebar");
+  const hasChromeGlass = [topbar, sidebar].every((element) => {
+    if (!element) return false;
+    const filter = getComputedStyle(element).backdropFilter;
+    return Boolean(filter && filter !== "none");
+  });
+  const [backupResult, analyticsResult] = await Promise.allSettled([api.backup.status(), api.analytics()]);
+  const productAnalyticsStatus = await waitForProductAnalytics();
+  const backup = backupResult.status === "fulfilled" ? backupResult.value : null;
+  const analytics = analyticsResult.status === "fulfilled" ? analyticsResult.value : null;
+  const backupAgeHours = backup?.latest
+    ? (Date.now() - new Date(backup.latest.createdAt).getTime()) / 3_600_000
+    : null;
+  const backupIsFresh =
+    backupAgeHours !== null && Number.isFinite(backupAgeHours) && backupAgeHours >= 0 && backupAgeHours <= 48;
 
   return [
     {
@@ -163,17 +190,72 @@ function runChecks(): Check[] {
       detail: supportsGlass ? "backdrop-filter, IntersectionObserver, clipboard" : "Glass surfaces may degrade.",
     },
     {
-      id: "analytics",
-      label: "Analytics",
-      status: hasAnalytics ? "go" : "no-go",
-      detail: hasAnalytics ? "A tag is present" : "Not configured — add one only with consent.",
+      id: "palette",
+      label: "Palette tokens",
+      status: paletteMatches ? "go" : "no-go",
+      detail: paletteMatches
+        ? `${theme} theme · background, cards, green/red accents, text, borders and hover match the palette`
+        : "One or more active theme tokens do not match the selected green/red palette.",
     },
     {
-      id: "backups",
-      label: "Backups",
-      status: "no-go",
-      detail: "Manual: copy the data/ folder, or use Export CSV on the dashboard.",
+      id: "chrome-glass",
+      label: "Chrome glass",
+      status: hasChromeGlass ? "go" : "no-go",
+      detail: hasChromeGlass
+        ? "Sidebar and taskbar blur the page behind them"
+        : "The sidebar and taskbar need a supported backdrop blur.",
     },
+    {
+      id: "product-analytics",
+      label: "Product analytics tag",
+      status: productAnalyticsStatus === "ready" ? "go" : "no-go",
+      detail:
+        productAnalyticsStatus === "ready"
+          ? "Google Analytics 4 is loaded; only consented, privacy-limited page views are sent."
+          : productAnalyticsStatus === "loading"
+            ? "Google Analytics 4 is still loading."
+            : productAnalyticsStatus === "error"
+              ? "Google Analytics 4 could not load; check network access and consent."
+              : productAnalyticsStatus === "unconfigured"
+                ? "Set VITE_GA_MEASUREMENT_ID to configure Google Analytics 4."
+                : "Waiting for analytics consent. Choose “Allow analytics” in Help & FAQ.",
+    },
+    backup
+      ? {
+          id: "backups",
+          label: "Ledger backup",
+          status: backupIsFresh ? "go" : "no-go",
+          detail: backup.latest
+            ? `${backup.count} cop${backup.count === 1 ? "y" : "ies"} · ${
+                backupAgeHours !== null && Number.isFinite(backupAgeHours)
+                  ? `last ${Math.max(0, Math.round(backupAgeHours))}h ago`
+                  : "latest timestamp is invalid"
+              } · offsite ${backup.offsite.enabled ? "on" : "off"}`
+            : "No backup written yet — run one from the Backup page.",
+        }
+      : {
+          id: "backups",
+          label: "Ledger backup",
+          status: "no-go",
+          detail: backupResult.status === "rejected"
+            ? `Could not read backup status: ${backupResult.reason instanceof Error ? backupResult.reason.message : "request failed"}`
+            : "Backup status is unavailable.",
+        },
+    analytics
+      ? {
+          id: "analytics-report",
+          label: "Analytics report",
+          status: analytics.months.length === 12 ? "go" : "no-go",
+          detail: `${analytics.months.length} months · ${analytics.packages.length} packages · ${analytics.stats.overdue} overdue`,
+        }
+      : {
+          id: "analytics-report",
+          label: "Analytics report",
+          status: "no-go",
+          detail: analyticsResult.status === "rejected"
+            ? `Analytics could not be read: ${analyticsResult.reason instanceof Error ? analyticsResult.reason.message : "request failed"}`
+            : "Analytics report is unavailable.",
+        },
   ];
 }
 
@@ -181,10 +263,32 @@ export default function Readiness() {
   useDocumentTitle("Launch check");
   const [checks, setChecks] = useState<Check[]>([]);
   const [ranAt, setRanAt] = useState<Date | null>(null);
+  const [scanStartedAt, setScanStartedAt] = useState<Date | null>(null);
+  const [scanProgress, setScanProgress] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [scanError, setScanError] = useState("");
 
-  const run = useCallback(() => {
-    setChecks(runChecks());
-    setRanAt(new Date());
+  const run = useCallback(async () => {
+    setBusy(true);
+    setChecks([]);
+    setRanAt(null);
+    setScanStartedAt(new Date());
+    setScanProgress(0);
+    setScanError("");
+    try {
+      const results = await runChecks();
+      setChecks(results);
+      for (let index = 1; index <= results.length; index += 1) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 180));
+        setScanProgress(index);
+      }
+      setRanAt(new Date());
+    } catch (error) {
+      setScanError(error instanceof Error ? error.message : "The launch checks could not finish.");
+    } finally {
+      setBusy(false);
+      setScanStartedAt(null);
+    }
   }, []);
 
   useEffect(() => {
@@ -192,8 +296,13 @@ export default function Readiness() {
     return () => window.clearTimeout(timer);
   }, [run]);
 
-  const ready = useMemo(() => checks.filter((check) => check.status === "go").length, [checks]);
-  const percent = checks.length ? Math.round((ready / checks.length) * 100) : 0;
+  const scannedCount = busy ? Math.min(scanProgress, checks.length) : checks.length;
+  const ready = useMemo(
+    () => checks.slice(0, scannedCount).filter((check) => check.status === "go").length,
+    [checks, scannedCount],
+  );
+  const percent = checks.length ? Math.round((scannedCount / checks.length) * 100) : 0;
+  const allChecksPass = !busy && checks.length > 0 && ready === checks.length;
   const report = useMemo(
     () =>
       [
@@ -217,12 +326,15 @@ export default function Readiness() {
           </p>
         </div>
         <div className="page__actions">
-          <button type="button" className="btn btn--ghost" onClick={run}>
-            <IconRefresh size={16} /> Re-run checks
+          <button type="button" className="btn btn--ghost" onClick={run} disabled={busy}>
+            {busy ? <span className="spinner spinner--sm" aria-hidden="true" /> : <IconRefresh size={16} />}
+            {busy ? "Scanning…" : "Re-run checks"}
           </button>
           <CopyButton text={report} label="Copy report" tone="chip" />
         </div>
       </header>
+
+      {scanError ? <p className="inline-error">{scanError}</p> : null}
 
       <section className="launch-hero glass">
         <div className="launch-hero__meter">
@@ -230,20 +342,37 @@ export default function Readiness() {
             <span className="launch-meter__value">{percent}%</span>
           </div>
           <div className="launch-hero__copy">
-            <span className={`pill ${ready === checks.length ? "pill--good" : "pill--soft"}`}>
-              {ready === checks.length ? <IconCheck size={13} /> : <IconAlert size={13} />}
-              {ready}/{checks.length} GO
+            <span className={`pill ${allChecksPass ? "pill--good" : "pill--soft"}`}>
+              {busy ? <span className="spinner spinner--sm" /> : allChecksPass ? <IconCheck size={13} /> : <IconAlert size={13} />}
+              {busy
+                ? checks.length
+                  ? `Scanning ${scannedCount}/${checks.length}`
+                  : "Scanning…"
+                : checks.length
+                  ? `${ready}/${checks.length} GO`
+                  : "Waiting to scan"}
             </span>
-            <h2>{percent >= 90 ? "Cleared for launch" : "Close, a few checks left"}</h2>
+            <h2>{busy ? "Scanning your build…" : percent >= 90 && checks.length ? "Cleared for launch" : "Close, a few checks left"}</h2>
             <p>
-              {ready}/{checks.length} checks pass. {checks.length - ready} need a human decision — analytics,
-              backups and indexing are intentionally left to you.
+              {busy
+                ? checks.length
+                  ? scanProgress < checks.length
+                    ? `Checking ${checks[scanProgress].label} (${scannedCount + 1} of ${checks.length}).`
+                    : "Wrapping up the live checks."
+                  : "Preparing live checks for browser support, analytics, backups and the active theme."
+                : checks.length
+                  ? `${ready}/${checks.length} checks pass. ${checks.length - ready} need attention before launch.`
+                  : "Checks have not run yet."}
             </p>
             <div className="launch-hero__bar">
               <span style={{ width: `${percent}%` }} />
             </div>
             <span className="launch-hero__stamp">
-              Ran {ranAt ? ranAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "…"} · v{APP_VERSION}
+              {ranAt
+                ? `Ran ${ranAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
+                : scanStartedAt
+                  ? `Started ${scanStartedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`
+                  : "Ran …"}{" · v"}{APP_VERSION}
             </span>
           </div>
         </div>
@@ -253,25 +382,39 @@ export default function Readiness() {
         </div>
       </section>
 
-      <section className="check-grid" aria-label="Launch checks">
+      <section className="check-grid" aria-label="Launch checks" aria-busy={busy}>
         {checks.length === 0
           ? Array.from({ length: 9 }).map((_, index) => (
               <div className="check glass" key={`pending-${index}`}>
                 <span className="skeleton skeleton--lg" />
               </div>
             ))
-          : checks.map((check) => (
-              <article className={`check check--${check.status}`} key={check.id}>
-                <span className="check__icon">
-                  {check.status === "go" ? <IconCheck size={15} /> : <IconClose size={15} />}
-                </span>
-                <div className="check__text">
-                  <strong>{check.label}</strong>
-                  <span>{check.detail}</span>
-                </div>
-                <span className="check__status">{check.status === "go" ? "GO" : "NO-GO"}</span>
-              </article>
-            ))}
+          : checks.map((check, index) => {
+              const scanning = busy && index === scanProgress;
+              const queued = busy && index > scanProgress;
+              const revealed = !busy || index < scanProgress;
+              return (
+                <article
+                  className={`check check--${scanning ? "scanning" : queued ? "queued" : check.status}`}
+                  key={check.id}
+                >
+                  <span className="check__icon">
+                    {revealed ? (
+                      check.status === "go" ? <IconCheck size={15} /> : <IconClose size={15} />
+                    ) : (
+                      <span className="check__scan-dot" aria-hidden="true" />
+                    )}
+                  </span>
+                  <div className="check__text">
+                    <strong>{check.label}</strong>
+                    <span>{revealed ? check.detail : scanning ? "Checking…" : "Waiting for its turn…"}</span>
+                  </div>
+                  <span className="check__status">
+                    {revealed ? (check.status === "go" ? "GO" : "NO-GO") : scanning ? "SCAN" : "NEXT"}
+                  </span>
+                </article>
+              );
+            })}
       </section>
 
       <div className="tip tip--wide">
@@ -283,7 +426,8 @@ export default function Readiness() {
           <Link to="/help" className="tip__link">
             Read the FAQ
           </Link>{" "}
-          before going live, and export a CSV as your first backup.
+          before going live, and take a fresh backup from the{" "}
+          <Link to="/backup" className="tip__link">Backup page</Link>.
         </p>
       </div>
     </div>

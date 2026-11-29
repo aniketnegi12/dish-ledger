@@ -13,6 +13,7 @@ import {
 import { requireAuth, requireSameOrigin } from "./auth.js";
 import { authRouter } from "./routes/auth.js";
 import { dashboardRouter } from "./routes/dashboard.js";
+import { analyticsRouter } from "./routes/analytics.js";
 import { monthlyRouter } from "./routes/monthly.js";
 import { packagesRouter } from "./routes/packages.js";
 import { paymentsRouter } from "./routes/payments.js";
@@ -85,6 +86,7 @@ export async function createApp({ serveStatic = true } = {}) {
     },
   );
   app.use("/api/dashboard", requireAuth, dashboardRouter);
+  app.use("/api/analytics", requireAuth, analyticsRouter);
   app.use("/api/subscribers", requireAuth, subscribersRouter);
   app.use("/api/payments", requireAuth, paymentsRouter);
   app.use("/api/monthly", requireAuth, monthlyRouter);

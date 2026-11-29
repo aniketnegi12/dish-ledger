@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { api, ApiError } from "../api";
 import { useAuth, useToast } from "../App";
 import { EmptyState } from "../components/Bits";
@@ -42,18 +43,27 @@ export default function Settings() {
         <div>
           <p className="eyebrow">Housekeeping</p>
           <h1>Settings</h1>
-          <p className="page__sub">Backups, the people who use this ledger, and where the data lives.</p>
+          <p className="page__sub">Manage the people who use this ledger and its operational settings.</p>
         </div>
       </header>
 
-      <BackupPanel isAdmin={isAdmin} />
+      <section className="card glass">
+        <header className="card__head card__head--wrap">
+          <div>
+            <h2>Backups &amp; storage</h2>
+            <p>Review backup history, export or restore the ledger, and check storage details.</p>
+          </div>
+          <Link to="/backup" className="btn btn--primary btn--small">
+            <IconShield size={15} /> Open backup centre
+          </Link>
+        </header>
+      </section>
       {isAdmin ? <TeamPanel /> : null}
-      <SystemPanel />
     </div>
   );
 }
 
-function BackupPanel({ isAdmin }: { isAdmin: boolean }) {
+export function BackupPanel({ isAdmin }: { isAdmin: boolean }) {
   const toast = useToast();
   const status = useApi(() => api.backup.status(), []);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -527,7 +537,7 @@ function ResetPasswordModal({
   );
 }
 
-function SystemPanel() {
+export function SystemPanel() {
   const status = useApi(() => api.backup.status(), []);
   const data = status.data;
 

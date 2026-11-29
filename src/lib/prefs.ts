@@ -4,7 +4,7 @@ declare const __BUILD_TIME__: string;
 
 export const BUILD_TIME = typeof __BUILD_TIME__ === "string" ? __BUILD_TIME__ : new Date().toISOString();
 
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "1.0.1";
 
 /* --------------------------------- theme --------------------------------- */
 
@@ -44,7 +44,7 @@ export function applyTheme(theme: Theme) {
   root.style.colorScheme = theme;
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", theme === "light" ? "#eaedf7" : "#070b17");
+    ?.setAttribute("content", theme === "light" ? "#F3F4EF" : "#171B19");
 }
 
 export function storeTheme(theme: Theme) {
@@ -57,14 +57,20 @@ export function storeTheme(theme: Theme) {
 export type Consent = "all" | "essential";
 
 const CONSENT_KEY = "dl.cookie-consent";
+const CONSENT_POLICY_KEY = "dl.cookie-consent-policy";
+const CONSENT_POLICY_VERSION = "ga4-v1";
+export const CONSENT_CHANGE_EVENT = "dl:consent-change";
 
 export function readConsent(): Consent | null {
   const stored = readStorage(CONSENT_KEY);
+  if (stored === "all" && readStorage(CONSENT_POLICY_KEY) !== CONSENT_POLICY_VERSION) return null;
   return stored === "all" || stored === "essential" ? stored : null;
 }
 
 export function saveConsent(consent: Consent) {
   writeStorage(CONSENT_KEY, consent);
+  writeStorage(CONSENT_POLICY_KEY, CONSENT_POLICY_VERSION);
+  window.dispatchEvent(new Event(CONSENT_CHANGE_EVENT));
 }
 
 /* ------------------------------ attribution ------------------------------ */

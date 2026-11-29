@@ -25,10 +25,11 @@ export function RenewalBadge({ date, state }: { date: string | null; state?: Ren
 
 export function Avatar({ name, size }: { name: string; size?: "sm" }) {
   const hue = [...name].reduce((acc, ch) => acc + ch.charCodeAt(0), 0) % 360;
+  const tone = hue % 2 === 0 ? "var(--accent)" : "var(--accent-2)";
   return (
     <span
       className={`avatar ${size === "sm" ? "avatar--sm" : ""}`}
-      style={{ background: `linear-gradient(140deg, hsl(${hue} 70% 62% / .9), hsl(${(hue + 70) % 360} 80% 55% / .75))` }}
+      style={{ background: tone }}
       aria-hidden="true"
     >
       {initials(name)}
