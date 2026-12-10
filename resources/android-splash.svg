@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="1920" viewBox="0 0 1280 1920" role="img" aria-label="Dish Ledger splash screen">
+  <rect width="1280" height="1920" fill="#6F4E37"/>
+  <g transform="translate(640 960) scale(1.55) translate(-512 -512)">
+    <circle cx="512" cy="512" r="280" fill="none" stroke="#E6E0F0" stroke-width="56"/>
+    <path d="M404 520 L488 604 L636 428" fill="none" stroke="#E6E0F0" stroke-width="68" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
