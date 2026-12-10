@@ -4,7 +4,7 @@ declare const __BUILD_TIME__: string;
 
 export const BUILD_TIME = typeof __BUILD_TIME__ === "string" ? __BUILD_TIME__ : new Date().toISOString();
 
-export const APP_VERSION = "1.0.7";
+export const APP_VERSION = "1.0.8";
 
 /* --------------------------------- theme --------------------------------- */
 

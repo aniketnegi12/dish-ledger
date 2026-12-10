@@ -1,6 +1,6 @@
 {
   "name": "dish-ledger",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": true,
   "description": "Dish TV subscriber, STB and payment ledger with a glassmorphism UI",
   "type": "module",

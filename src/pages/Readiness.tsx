@@ -63,8 +63,8 @@ async function runChecks(): Promise<Check[]> {
   const theme = readTheme();
   const expectedPalette =
     theme === "light"
-      ? ["#f3f4ef", "#e5e7df", "#245b40", "#b52d3a", "#292d2a", "#687168", "#d3d8ce", "#dce2d8"]
-      : ["#171b19", "#222925", "#245b40", "#b52d3a", "#e9ece5", "#aab2a9", "#39423b", "#2d3730"];
+      ? ["#f7f5f2", "#e5e4e2", "#6f4e37", "#8a76ad", "#302820", "#6f655c", "#d5d1cb", "#ddd7ce"]
+      : ["#201d1b", "#302b27", "#6f4e37", "#beb2d2", "#e5e4e2", "#a9a29a", "#443c36", "#39322d"];
   const palette = ["--bg", "--surface", "--accent", "--accent-2", "--text", "--muted", "--border", "--hover"].map(
     (name) => styles.getPropertyValue(name).trim().toLowerCase(),
   );
@@ -194,8 +194,8 @@ async function runChecks(): Promise<Check[]> {
       label: "Palette tokens",
       status: paletteMatches ? "go" : "no-go",
       detail: paletteMatches
-        ? `${theme} theme · background, cards, green/red accents, text, borders and hover match the palette`
-        : "One or more active theme tokens do not match the selected green/red palette.",
+        ? `${theme} theme · background, cards, brown/lavender accents, text, borders and hover match the palette`
+        : "One or more active theme tokens do not match the selected brown/lavender palette.",
     },
     {
       id: "chrome-glass",
