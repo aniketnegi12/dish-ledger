@@ -28,6 +28,7 @@
   --chrome-bg: rgba(32, 29, 27, 0.84);
   --chrome-border: rgba(68, 60, 54, 0.82);
   --panel-strong: #302b27;
+  --login-form-bg: rgba(20, 17, 15, 0.45);
   --radius: 22px;
   --radius-sm: 14px;
   --radius-xs: 10px;
@@ -2009,7 +2010,7 @@ button:disabled {
   flex-direction: column;
   justify-content: center;
   gap: 22px;
-  background: rgba(6, 9, 20, 0.35);
+  background: var(--login-form-bg);
 }
 
 .login__form-head h2 {
@@ -2509,7 +2510,7 @@ button:disabled {
   flex: 0 0 auto;
   background: linear-gradient(140deg, var(--accent), var(--accent-2));
   box-shadow: 0 0 12px rgba(111, 78, 55, 0.7);
-  border: 2px solid rgba(8, 11, 22, 0.9);
+  border: 2px solid var(--bg);
 }
 
 .timeline__body {
@@ -4778,6 +4779,7 @@ html[data-theme="light"] {
   --chrome-bg: rgba(247, 245, 242, 0.86);
   --chrome-border: rgba(213, 209, 203, 0.9);
   --panel-strong: #e5e4e2;
+  --login-form-bg: rgba(230, 224, 240, 0.55);
   --shadow: 0 26px 60px -42px rgba(41, 45, 42, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.6);
   --shadow-soft: 0 16px 34px -26px rgba(41, 45, 42, 0.22);
   color-scheme: light;
