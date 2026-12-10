@@ -3,7 +3,16 @@ import { all, get, run } from "./db.js";
 
 const SCRYPT_KEYLEN = 64;
 export const SESSION_COOKIE = "dl_session";
-const SESSION_TTL_DAYS = 7;
+// A counter shift is about 12 hours. A shorter session asks for the password
+// again the next working day instead of leaving the ledger open for a week.
+// Override with SESSION_TTL_HOURS (for example 8 or 24) without editing code.
+const DEFAULT_SESSION_TTL_HOURS = 12;
+const configuredTtlHours = Number.parseFloat(process.env.SESSION_TTL_HOURS ?? "");
+const sessionTtlHours =
+  Number.isFinite(configuredTtlHours) && configuredTtlHours > 0
+    ? configuredTtlHours
+    : DEFAULT_SESSION_TTL_HOURS;
+export const SESSION_TTL_SECONDS = Math.max(60, Math.round(sessionTtlHours * 60 * 60));
 
 export function hashPassword(password) {
   const salt = randomBytes(16).toString("hex");
@@ -23,7 +32,7 @@ const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 
 export async function createSession(userId) {
   const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 86400_000).toISOString();
+  const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000).toISOString();
   await run(
     `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)`,
     sha256(token),

@@ -10,6 +10,7 @@ import {
   noteLoginSuccess,
   parseCookies,
   requireAuth,
+  SESSION_TTL_SECONDS,
   sessionCookie,
   verifyPassword,
 } from "../auth.js";
@@ -40,7 +41,7 @@ authRouter.post(
     }
     noteLoginSuccess(req.loginAttemptKey);
     const { token } = await createSession(user.id);
-    sessionCookie(res, token, 7 * 24 * 3600);
+    sessionCookie(res, token, SESSION_TTL_SECONDS);
     await audit({
       entity: "auth",
       entityId: user.id,
@@ -100,7 +101,7 @@ authRouter.post(
     await run(`UPDATE users SET password_hash = ? WHERE id = ?`, hashPassword(next), user.id);
     await run(`DELETE FROM sessions WHERE user_id = ?`, user.id);
     const { token } = await createSession(user.id);
-    sessionCookie(res, token, 7 * 24 * 3600);
+    sessionCookie(res, token, SESSION_TTL_SECONDS);
     await audit({
       entity: "auth",
       entityId: user.id,

@@ -4,7 +4,7 @@ declare const __BUILD_TIME__: string;
 
 export const BUILD_TIME = typeof __BUILD_TIME__ === "string" ? __BUILD_TIME__ : new Date().toISOString();
 
-export const APP_VERSION = "1.0.1";
+export const APP_VERSION = "1.0.7";
 
 /* --------------------------------- theme --------------------------------- */
 
@@ -44,7 +44,7 @@ export function applyTheme(theme: Theme) {
   root.style.colorScheme = theme;
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute("content", theme === "light" ? "#F3F4EF" : "#171B19");
+    ?.setAttribute("content", theme === "light" ? "#F7F5F2" : "#201D1B");
 }
 
 export function storeTheme(theme: Theme) {
