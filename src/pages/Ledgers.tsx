@@ -64,7 +64,7 @@ export default function Ledgers() {
         />
         <StatCard
           label="Collected"
-          value={data ? money(data.totals.collectedPaise) : "—"}
+          value={data ? money(data.totals.collectedPaise / 100) : "—"}
           hint="All receipts, all ledgers"
           icon={<IconWallet size={18} />}
           tone="green"
@@ -118,7 +118,7 @@ export default function Ledgers() {
                       </td>
                       <td className="muted-cell">{ledger.packages}</td>
                       <td className="muted-cell">{ledger.payments}</td>
-                      <td>{money(ledger.collectedPaise)}</td>
+                      <td>{money(ledger.collectedPaise / 100)}</td>
                       <td className="muted-cell">{ledger.lastPaymentOn ? formatDate(ledger.lastPaymentOn) : "Never"}</td>
                       <td>
                         <button
