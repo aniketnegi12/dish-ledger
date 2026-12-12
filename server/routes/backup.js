@@ -18,8 +18,11 @@ export const backupRouter = Router();
 
 backupRouter.get(
   "/",
-  handler(async (_req, res) => {
-    res.json({ ...(await backupStatus()), backups: (await listBackups()).slice(0, 10) });
+  handler(async (req, res) => {
+    res.json({
+      ...(await backupStatus(req.user.id)),
+      backups: (await listBackups(req.user.id)).slice(0, 10),
+    });
   }),
 );
 
@@ -27,8 +30,8 @@ backupRouter.post(
   "/run",
   requireAdmin,
   handler(async (req, res) => {
-    const result = await createBackup({ reason: `manual:${req.user.username}` });
-    res.status(201).json({ backup: result, status: await backupStatus() });
+    const result = await createBackup({ reason: `manual:${req.user.username}`, ownerId: req.user.id });
+    res.status(201).json({ backup: result, status: await backupStatus(req.user.id) });
   }),
 );
 
@@ -39,7 +42,7 @@ backupRouter.get(
     const name = path.basename(String(req.params.name));
 
     // Remote databases keep snapshots as JSON rows.
-    const snapshot = await readSnapshot(name);
+    const snapshot = await readSnapshot(name, req.user.id);
     if (snapshot) {
       res.setHeader("Content-Type", "application/json; charset=utf-8");
       res.setHeader("Content-Disposition", `attachment; filename="${name}"`);
@@ -55,8 +58,8 @@ backupRouter.get(
 backupRouter.get(
   "/export",
   requireAdmin,
-  handler(async (_req, res) => {
-    const payload = await exportLedger();
+  handler(async (req, res) => {
+    const payload = await exportLedger(req.user.id);
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.setHeader("Content-Disposition", `attachment; filename="dish-ledger-${localToday()}.json"`);
     res.send(JSON.stringify(payload));
@@ -67,7 +70,7 @@ backupRouter.post(
   "/import",
   requireAdmin,
   handler(async (req, res) => {
-    const counts = await importLedger(req.body, req.user.id);
+    const counts = await importLedger(req.body, req.user.id, req.user.id);
     log.info("ledger restored from JSON", { by: req.user.username, counts });
     res.json({ ok: true, counts });
   }),

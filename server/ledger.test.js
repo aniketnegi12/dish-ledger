@@ -17,13 +17,21 @@ const { changePackageCore, deletePaymentCore, recordPaymentCore } = await import
 
 await ensureSeed();
 
-const monthly = await get(`SELECT * FROM packages WHERE duration_days = 30 ORDER BY price_paise LIMIT 1`);
-const yearly = await get(`SELECT * FROM packages WHERE duration_days >= 30 ORDER BY price_paise DESC LIMIT 1`);
+const owner = (await get(`SELECT id FROM users ORDER BY id LIMIT 1`)).id;
+const monthly = await get(
+  `SELECT * FROM packages WHERE owner_id = ? AND duration_days = 30 ORDER BY price_paise LIMIT 1`,
+  owner,
+);
+const yearly = await get(
+  `SELECT * FROM packages WHERE owner_id = ? AND duration_days >= 30 ORDER BY price_paise DESC LIMIT 1`,
+  owner,
+);
 
 async function addSubscriber({ vc, stb, packageId = monthly.id, nextRenewal = null }) {
   const info = await run(
-    `INSERT INTO subscribers (name, vc_no, stb_no, status, package_id, activation_date, next_renewal_date)
-     VALUES (?, ?, ?, 'active', ?, '2026-01-01', ?)`,
+    `INSERT INTO subscribers (owner_id, name, vc_no, stb_no, status, package_id, activation_date, next_renewal_date)
+     VALUES (?, ?, ?, ?, 'active', ?, '2026-01-01', ?)`,
+    owner,
     `Test ${vc}`,
     vc,
     stb,
@@ -44,6 +52,7 @@ test("a first payment sets the renewal date from the package duration", async ()
       advanceRenewal: true,
     },
     1,
+    owner,
   );
 
   assert.equal(result.periodStart, "2026-01-05");
@@ -58,6 +67,7 @@ test("paying early extends from the existing renewal date, not from today", asyn
   const result = await recordPaymentCore(
     { subscriberId: id, amountPaise: 25000, paidOn: "2026-02-20", durationDays: 30 },
     1,
+    owner,
   );
 
   assert.equal(result.periodStart, "2026-03-01");
@@ -71,6 +81,7 @@ test("a payment can reactivate a deactivated connection", async () => {
   const result = await recordPaymentCore(
     { subscriberId: id, amountPaise: 25000, paidOn: "2026-01-10", durationDays: 30 },
     1,
+    owner,
   );
 
   assert.equal(result.reactivated, true);
@@ -82,27 +93,29 @@ test("deleting the latest receipt recalculates the renewal date", async () => {
   const first = await recordPaymentCore(
     { subscriberId: id, amountPaise: 25000, paidOn: "2026-01-01", durationDays: 30 },
     1,
+    owner,
   );
   const second = await recordPaymentCore(
     { subscriberId: id, amountPaise: 25000, paidOn: "2026-01-02", durationDays: 30 },
     1,
+    owner,
   );
 
   const afterSecond = await get(`SELECT next_renewal_date FROM subscribers WHERE id = ?`, id);
   assert.equal(afterSecond.next_renewal_date, second.nextRenewalDate);
 
-  await deletePaymentCore(second.paymentId, 1);
+  await deletePaymentCore(second.paymentId, 1, owner);
   const afterDelete = await get(`SELECT next_renewal_date FROM subscribers WHERE id = ?`, id);
   assert.equal(afterDelete.next_renewal_date, first.nextRenewalDate);
 
-  await deletePaymentCore(first.paymentId, 1);
+  await deletePaymentCore(first.paymentId, 1, owner);
   const afterAll = await get(`SELECT next_renewal_date FROM subscribers WHERE id = ?`, id);
   assert.equal(afterAll.next_renewal_date, null);
 });
 
 test("changing a package writes an immutable history row", async () => {
   const id = await addSubscriber({ vc: "VC-L5", stb: "STB-L5" });
-  await changePackageCore({ subscriberId: id, packageId: yearly.id, note: "Upgrade" }, 1);
+  await changePackageCore({ subscriberId: id, packageId: yearly.id, note: "Upgrade" }, 1, owner);
 
   const history = await all(`SELECT * FROM package_changes WHERE subscriber_id = ?`, id);
   assert.equal(history.length, 1);

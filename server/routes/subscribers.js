@@ -38,15 +38,15 @@ function mapConstraint(err) {
   return conflict("That value is already in use.");
 }
 
-async function parsePackageId(value) {
+async function parsePackageId(value, ownerId) {
   const id = optionalId(value, "packageId");
   if (id === null) return null;
-  const pkg = await get(`SELECT * FROM packages WHERE id = ?`, id);
+  const pkg = await get(`SELECT * FROM packages WHERE id = ? AND owner_id = ?`, id, ownerId);
   if (!pkg) throw badRequest("Selected package does not exist.", { packageId: "Invalid" });
   return pkg;
 }
 
-async function parseSubscriber(body, { partial = false } = {}) {
+async function parseSubscriber(body, { partial = false, ownerId } = {}) {
   const out = {};
   let pickedPackage = null;
   const pick = (key) => body[key] !== undefined;
@@ -79,7 +79,7 @@ async function parseSubscriber(body, { partial = false } = {}) {
     out.next_renewal_date = requireDate(body.nextRenewalDate, "nextRenewalDate", { optional: true });
   }
   if (!partial || pick("packageId")) {
-    pickedPackage = await parsePackageId(body.packageId);
+    pickedPackage = await parsePackageId(body.packageId, ownerId);
     out.package_id = pickedPackage?.id ?? null;
   }
   return { values: out, pkg: pickedPackage };
@@ -95,8 +95,8 @@ subscribersRouter.get(
     const due = String(req.query.due || "");
     const packageId = req.query.packageId ? requireId(req.query.packageId, "packageId") : null;
 
-    const where = [];
-    const params = [];
+    const where = ["owner_id = ?"];
+    const params = [req.user.id];
     if (search) {
       const like = `%${search}%`;
       where.push(`(name LIKE ? OR vc_no LIKE ? OR stb_no LIKE ? OR IFNULL(mobile,'') LIKE ?)`);
@@ -126,7 +126,7 @@ subscribersRouter.get(
       params.push(today, addDays(today, 30));
     }
 
-    const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const clause = `WHERE ${where.join(" AND ")}`;
     const sortKey = String(req.query.sort || "renewal");
     const sortCols = {
       name: "name COLLATE NOCASE",
@@ -166,8 +166,11 @@ subscribersRouter.get(
 
 subscribersRouter.get(
   "/export.csv",
-  handler(async (_req, res) => {
-    const rows = await all(`SELECT * FROM v_subscriber_overview ORDER BY name COLLATE NOCASE`);
+  handler(async (req, res) => {
+    const rows = await all(
+      `SELECT * FROM v_subscriber_overview WHERE owner_id = ? ORDER BY name COLLATE NOCASE`,
+      req.user.id,
+    );
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const head = [
       "Sr No",
@@ -211,7 +214,7 @@ subscribersRouter.post(
   "/",
   handler(async (req, res) => {
     const body = req.body || {};
-    const { values, pkg } = await parseSubscriber(body);
+    const { values, pkg } = await parseSubscriber(body, { ownerId: req.user.id });
 
     const activationDate = values.activation_date || localToday();
 
@@ -230,8 +233,9 @@ subscribersRouter.post(
     const created = await tx(async () => {
       const result = await run(
         `INSERT INTO subscribers
-          (name, vc_no, stb_no, mobile, address, status, package_id, activation_date, next_renewal_date, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (owner_id, name, vc_no, stb_no, mobile, address, status, package_id, activation_date, next_renewal_date, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        req.user.id,
         values.name,
         values.vc_no,
         values.stb_no,
@@ -251,6 +255,7 @@ subscribersRouter.post(
         action: "create",
         summary: `${values.name} added (VC ${values.vc_no})`,
         actorId: req.user.id,
+        ownerId: req.user.id,
       });
 
       if (initialAmount) {
@@ -266,12 +271,13 @@ subscribersRouter.post(
             advanceRenewal: willRenew,
           },
           req.user.id,
+          req.user.id,
         );
       }
       return id;
     });
 
-    const row = await get(`SELECT * FROM v_subscriber_overview WHERE id = ?`, created);
+    const row = await get(`SELECT * FROM v_subscriber_overview WHERE id = ? AND owner_id = ?`, created, req.user.id);
     res.status(201).json({ subscriber: mapSubscriber(row) });
   }),
 );
@@ -280,7 +286,7 @@ subscribersRouter.get(
   "/:id",
   handler(async (req, res) => {
     const id = requireId(req.params.id);
-    const row = await get(`SELECT * FROM v_subscriber_overview WHERE id = ?`, id);
+    const row = await get(`SELECT * FROM v_subscriber_overview WHERE id = ? AND owner_id = ?`, id, req.user.id);
     if (!row) throw notFound("Subscriber not found.");
 
     const payments = await all(
@@ -288,9 +294,10 @@ subscribersRouter.get(
          FROM payments p
          LEFT JOIN packages pkg ON pkg.id = p.package_id
          LEFT JOIN users u ON u.id = p.recorded_by
-        WHERE p.subscriber_id = ?
+        WHERE p.subscriber_id = ? AND p.owner_id = ?
         ORDER BY p.paid_on DESC, p.id DESC`,
       id,
+      req.user.id,
     );
 
     const history = await all(
@@ -300,9 +307,10 @@ subscribersRouter.get(
          LEFT JOIN packages oldp ON oldp.id = pc.old_package_id
          LEFT JOIN packages newp ON newp.id = pc.new_package_id
          LEFT JOIN users u ON u.id = pc.changed_by
-        WHERE pc.subscriber_id = ?
+        WHERE pc.subscriber_id = ? AND pc.owner_id = ?
         ORDER BY pc.changed_on DESC, pc.id DESC`,
       id,
+      req.user.id,
     );
 
     const paymentsOut = payments.map((p) => ({
@@ -354,9 +362,9 @@ subscribersRouter.post(
       ? requireDate(req.body.changedOn, "changedOn")
       : localToday();
     const result = await tx(() =>
-      changePackageCore({ subscriberId: id, packageId, note, changedOn }, req.user.id),
+      changePackageCore({ subscriberId: id, packageId, note, changedOn }, req.user.id, req.user.id),
     );
-    const row = await get(`SELECT * FROM v_subscriber_overview WHERE id = ?`, id);
+    const row = await get(`SELECT * FROM v_subscriber_overview WHERE id = ? AND owner_id = ?`, id, req.user.id);
     res.json({ ...result, subscriber: mapSubscriber(row) });
   }),
 );
@@ -365,10 +373,10 @@ subscribersRouter.patch(
   "/:id",
   handler(async (req, res) => {
     const id = requireId(req.params.id);
-    const existing = await get(`SELECT * FROM subscribers WHERE id = ?`, id);
+    const existing = await get(`SELECT * FROM subscribers WHERE id = ? AND owner_id = ?`, id, req.user.id);
     if (!existing) throw notFound("Subscriber not found.");
 
-    const { values } = await parseSubscriber(req.body || {}, { partial: true });
+    const { values } = await parseSubscriber(req.body || {}, { partial: true, ownerId: req.user.id });
     const entries = Object.entries(values).filter(([, v]) => v !== undefined);
     if (!entries.length) throw badRequest("Nothing to update.");
 
@@ -376,9 +384,10 @@ subscribersRouter.patch(
       await tx(async () => {
         await run(
           `UPDATE subscribers SET ${entries.map(([k]) => `${k} = ?`).join(", ")},
-             updated_at = datetime('now') WHERE id = ?`,
+             updated_at = datetime('now') WHERE id = ? AND owner_id = ?`,
           ...entries.map(([, v]) => v),
           id,
+          req.user.id,
         );
         const changed = entries.map(([k]) => k).join(", ");
         await audit({
@@ -387,6 +396,7 @@ subscribersRouter.patch(
           action: "update",
           summary: `Updated ${existing.name} (${changed.replaceAll("_", " ")})`,
           actorId: req.user.id,
+          ownerId: req.user.id,
         });
       });
     } catch (err) {
@@ -395,7 +405,7 @@ subscribersRouter.patch(
       throw err;
     }
 
-    const row = await get(`SELECT * FROM v_subscriber_overview WHERE id = ?`, id);
+    const row = await get(`SELECT * FROM v_subscriber_overview WHERE id = ? AND owner_id = ?`, id, req.user.id);
     res.json({ subscriber: mapSubscriber(row) });
   }),
 );
@@ -407,16 +417,21 @@ subscribersRouter.delete(
     if (req.user.role !== "admin") {
       throw new HttpError(403, "Only an admin can delete a subscriber record.");
     }
-    const existing = await get(`SELECT * FROM v_subscriber_overview WHERE id = ?`, id);
+    const existing = await get(
+      `SELECT * FROM v_subscriber_overview WHERE id = ? AND owner_id = ?`,
+      id,
+      req.user.id,
+    );
     if (!existing) throw notFound("Subscriber not found.");
     await tx(async () => {
-      await run(`DELETE FROM subscribers WHERE id = ?`, id);
+      await run(`DELETE FROM subscribers WHERE id = ? AND owner_id = ?`, id, req.user.id);
       await audit({
         entity: "subscriber",
         entityId: null,
         action: "delete",
         summary: `Deleted ${existing.name} (VC ${existing.vc_no}, STB ${existing.stb_no})`,
         actorId: req.user.id,
+        ownerId: req.user.id,
       });
     });
     res.json({ ok: true });

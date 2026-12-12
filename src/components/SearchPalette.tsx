@@ -10,7 +10,6 @@ import {
   IconArrow,
   IconCalendar,
   IconDashboard,
-  IconHelp,
   IconPackage,
   IconPlus,
   IconReceipt,
@@ -37,7 +36,6 @@ const QUICK_LINKS = [
   { to: "/payments", label: "Record a payment", hint: "Receipts & collections", icon: <IconReceipt size={17} /> },
   { to: "/monthly", label: "Monthly ledger", hint: "Month-wise collections", icon: <IconCalendar size={17} /> },
   { to: "/packages", label: "Packages", hint: "Plans and pricing", icon: <IconPackage size={17} /> },
-  { to: "/help", label: "Help & FAQ", hint: "How the ledger works", icon: <IconHelp size={17} /> },
   { to: "/readiness", label: "Launch check", hint: "Go / no-go systems check", icon: <IconRocket size={17} /> },
 ];
 

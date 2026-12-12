@@ -15,8 +15,8 @@ activityRouter.get(
     const action = String(req.query.action || "").trim();
     const search = String(req.query.search || "").trim();
 
-    const where = [];
-    const params = [];
+    const where = ["a.owner_id = ?"];
+    const params = [req.user.id];
     if (entity) {
       where.push(`a.entity = ?`);
       params.push(entity);
@@ -30,7 +30,7 @@ activityRouter.get(
       where.push(`(a.summary LIKE ? OR IFNULL(u.display_name,'') LIKE ?)`);
       params.push(like, like);
     }
-    const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const clause = `WHERE ${where.join(" AND ")}`;
 
     const total = await get(
       `SELECT COUNT(*) AS n FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id ${clause}`,
@@ -52,8 +52,12 @@ activityRouter.get(
       total: Number(total.n),
       page,
       pageSize,
-      entities: (await all(`SELECT DISTINCT entity FROM audit_log ORDER BY entity`)).map((row) => row.entity),
-      actions: (await all(`SELECT DISTINCT action FROM audit_log ORDER BY action`)).map((row) => row.action),
+      entities: (
+        await all(`SELECT DISTINCT entity FROM audit_log WHERE owner_id = ? ORDER BY entity`, req.user.id)
+      ).map((row) => row.entity),
+      actions: (
+        await all(`SELECT DISTINCT action FROM audit_log WHERE owner_id = ? ORDER BY action`, req.user.id)
+      ).map((row) => row.action),
     });
   }),
 );

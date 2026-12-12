@@ -14,7 +14,6 @@ import Payments from "./pages/Payments";
 import Monthly from "./pages/Monthly";
 import Packages from "./pages/Packages";
 import Browse from "./pages/Browse";
-import Help from "./pages/Help";
 import Readiness from "./pages/Readiness";
 import Activity from "./pages/Activity";
 import Reminders from "./pages/Reminders";
@@ -231,7 +230,6 @@ export default function App() {
             <Route path="/reminders" element={<Reminders />} />
             <Route path="/activity" element={<Activity />} />
             <Route path="/settings" element={<Settings />} />
-            <Route path="/help" element={<Help />} />
             <Route path="/readiness" element={<Readiness />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

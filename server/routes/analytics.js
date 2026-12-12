@@ -12,7 +12,7 @@ function shiftMonth(month, delta) {
 
 analyticsRouter.get(
   "/",
-  handler(async (_req, res) => {
+  handler(async (req, res) => {
     const today = localToday();
     const currentMonth = today.slice(0, 7);
     const monthStart = `${currentMonth}-01`;
@@ -27,24 +27,31 @@ analyticsRouter.get(
                 COALESCE(SUM(s.status = 'active' AND s.next_renewal_date < ?), 0) AS overdue,
                 COALESCE(SUM(CASE WHEN s.status = 'active' THEN pkg.price_paise ELSE 0 END), 0) AS expected_paise
            FROM subscribers s
-           LEFT JOIN packages pkg ON pkg.id = s.package_id`,
+           LEFT JOIN packages pkg ON pkg.id = s.package_id
+          WHERE s.owner_id = ?`,
         today,
+        req.user.id,
       ),
       get(
         `SELECT COALESCE(SUM(amount_paise), 0) AS collected_paise, COUNT(*) AS receipts
            FROM payments
-          WHERE paid_on >= ? AND paid_on <= ?`,
+          WHERE owner_id = ? AND paid_on >= ? AND paid_on <= ?`,
+        req.user.id,
         monthStart,
         today,
       ),
-      get(`SELECT COALESCE(SUM(amount_paise), 0) AS collected_paise FROM payments`),
+      get(
+        `SELECT COALESCE(SUM(amount_paise), 0) AS collected_paise FROM payments WHERE owner_id = ?`,
+        req.user.id,
+      ),
       all(
         `SELECT strftime('%Y-%m', paid_on) AS month,
                 COALESCE(SUM(amount_paise), 0) AS collected_paise,
                 COUNT(*) AS receipts
            FROM payments
-          WHERE paid_on >= ? AND paid_on <= ?
+          WHERE owner_id = ? AND paid_on >= ? AND paid_on <= ?
           GROUP BY month`,
+        req.user.id,
         `${months[0].month}-01`,
         today,
       ),
@@ -52,19 +59,23 @@ analyticsRouter.get(
         `SELECT pkg.id, pkg.name, COUNT(DISTINCT s.id) AS connections,
                 COALESCE(SUM(pay.amount_paise), 0) AS collected_paise
            FROM packages pkg
-           LEFT JOIN subscribers s ON s.package_id = pkg.id
-           LEFT JOIN payments pay ON pay.subscriber_id = s.id
+           LEFT JOIN subscribers s ON s.package_id = pkg.id AND s.owner_id = pkg.owner_id
+           LEFT JOIN payments pay ON pay.subscriber_id = s.id AND pay.owner_id = pkg.owner_id
+          WHERE pkg.owner_id = ?
           GROUP BY pkg.id
           ORDER BY connections DESC, pkg.name COLLATE NOCASE`,
+        req.user.id,
       ),
       all(
         `SELECT s.id, s.name, s.vc_no, s.next_renewal_date, COALESCE(pkg.price_paise, 0) AS package_price_paise
            FROM subscribers s
            LEFT JOIN packages pkg ON pkg.id = s.package_id
-          WHERE s.status = 'active'
+          WHERE s.owner_id = ?
+            AND s.status = 'active'
             AND s.next_renewal_date IS NOT NULL
             AND s.next_renewal_date < ?
           ORDER BY s.next_renewal_date ASC, s.id ASC`,
+        req.user.id,
         today,
       ),
     ]);

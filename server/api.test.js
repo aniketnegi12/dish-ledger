@@ -54,7 +54,7 @@ test("health reports database, schema and disk without a login", async () => {
   const res = await call("/api/health", { auth: false });
   assert.equal(res.status, 200);
   assert.equal(res.json.ok, true);
-  assert.equal(res.json.schemaVersion, 4);
+  assert.equal(res.json.schemaVersion, 5);
   assert.ok(res.json.disk.freeBytes > 0);
 });
 
@@ -187,32 +187,47 @@ test("activity returns the audit rows written by the other routes", async () => 
   assert.ok(res.json.items.some((entry) => entry.entity === "payment"));
 });
 
-test("operators can use the desk but cannot manage the team or backups", async () => {
-  const createdUser = await call("/api/users", {
-    method: "POST",
-    body: { username: "counter1", displayName: "Counter One", password: "counter123", role: "operator" },
-  });
-  assert.equal(createdUser.status, 201);
-
+test("each account gets a private ledger with the same numbers free", async () => {
   const adminCookie = cookie;
-  const operator = await call("/api/auth/login", {
+  const adminBefore = await call("/api/subscribers");
+  assert.equal(adminBefore.status, 200);
+
+  const created = await call("/api/auth/signup", {
     method: "POST",
     auth: false,
-    body: { username: "counter1", password: "counter123" },
+    body: { username: "shop2", displayName: "Shop Two", password: "shop23456" },
   });
-  assert.equal(operator.status, 200);
-  assert.equal(operator.json.user.role, "operator");
+  assert.equal(created.status, 201);
+  assert.equal(created.json.user.username, "shop2");
 
-  const forbidden = await call("/api/users", { auth: true });
-  assert.equal(forbidden.status, 403);
+  // A new account starts with its own four packages and no connections.
+  const packages = await call("/api/packages");
+  assert.equal(packages.status, 200);
+  assert.equal(packages.json.items.length, 4);
+  const emptyLedger = await call("/api/subscribers");
+  assert.equal(emptyLedger.json.total, 0);
 
-  const backupForbidden = await call("/api/backup/run", { method: "POST" });
-  assert.equal(backupForbidden.status, 403);
+  // It may reuse a VC number that another account already holds.
+  const added = await call("/api/subscribers", {
+    method: "POST",
+    body: {
+      name: "Other Shop Person",
+      vcNo: "VC-10231",
+      stbNo: "STB-8890123",
+      packageId: packages.json.items[0].id,
+    },
+  });
+  assert.equal(added.status, 201);
+  assert.equal((await call("/api/subscribers")).json.total, 1);
 
-  const desk = await call("/api/dashboard/summary");
-  assert.equal(desk.status, 200);
-
+  // The first account still sees only its own rows, and not this one.
   cookie = adminCookie;
+  const adminAfter = await call("/api/subscribers");
+  assert.equal(adminAfter.json.total, adminBefore.json.total);
+  assert.equal(
+    adminAfter.json.items.some((row) => row.name === "Other Shop Person"),
+    false,
+  );
 });
 
 test("backups and full export/import round-trip the books", async () => {
@@ -223,7 +238,7 @@ test("backups and full export/import round-trip the books", async () => {
   const status = await call("/api/backup");
   assert.equal(status.status, 200);
   assert.ok(status.json.count >= 1);
-  assert.equal(status.json.schemaVersion, 4);
+  assert.equal(status.json.schemaVersion, 5);
 
   const exported = await call("/api/backup/export");
   assert.equal(exported.status, 200);
@@ -233,8 +248,9 @@ test("backups and full export/import round-trip the books", async () => {
   const imported = await call("/api/backup/import", { method: "POST", body: exported.json });
   assert.equal(imported.status, 200);
   assert.equal(imported.json.counts.subscribers, exported.json.tables.subscribers.length);
+  const admin = await get(`SELECT id FROM users WHERE username = 'admin'`);
   assert.equal(
-    (await get(`SELECT COUNT(*) AS n FROM subscribers`)).n,
+    (await get(`SELECT COUNT(*) AS n FROM subscribers WHERE owner_id = ?`, admin.id)).n,
     exported.json.tables.subscribers.length,
   );
 });

@@ -13,8 +13,9 @@ import {
 export const packagesRouter = Router();
 
 const SELECT_PACKAGES = `
-  SELECT pkg.*, (SELECT COUNT(*) FROM subscribers s WHERE s.package_id = pkg.id) AS subscriber_count
+  SELECT pkg.*, (SELECT COUNT(*) FROM subscribers s WHERE s.package_id = pkg.id AND s.owner_id = pkg.owner_id) AS subscriber_count
     FROM packages pkg
+   WHERE pkg.owner_id = ?
 `;
 
 function parsePricePaise(value) {
@@ -66,8 +67,11 @@ function parsePackage(body, { partial = false } = {}) {
 
 packagesRouter.get(
   "/",
-  handler(async (_req, res) => {
-    const rows = await all(`${SELECT_PACKAGES} ORDER BY pkg.is_active DESC, pkg.price_paise ASC, pkg.name`);
+  handler(async (req, res) => {
+    const rows = await all(
+      `${SELECT_PACKAGES} ORDER BY pkg.is_active DESC, pkg.price_paise ASC, pkg.name`,
+      req.user.id,
+    );
     res.json({ items: rows.map(mapPackage) });
   }),
 );
@@ -79,8 +83,9 @@ packagesRouter.post(
     try {
       const result = await tx(async () => {
         const info = await run(
-          `INSERT INTO packages (name, price_paise, duration_days, channels, description, is_active)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO packages (owner_id, name, price_paise, duration_days, channels, description, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          req.user.id,
           values.name,
           values.price_paise,
           values.duration_days,
@@ -94,10 +99,11 @@ packagesRouter.post(
           action: "create",
           summary: `Package "${values.name}" created`,
           actorId: req.user.id,
+          ownerId: req.user.id,
         });
         return Number(info.lastInsertRowid);
       });
-      const row = await get(`${SELECT_PACKAGES} WHERE pkg.id = ?`, result);
+      const row = await get(`${SELECT_PACKAGES} AND pkg.id = ?`, req.user.id, result);
       res.status(201).json({ package: mapPackage(row) });
     } catch (err) {
       if (/UNIQUE constraint failed/i.test(String(err.message))) {
@@ -114,7 +120,7 @@ packagesRouter.patch(
   "/:id",
   handler(async (req, res) => {
     const id = requireId(req.params.id);
-    const existing = await get(`SELECT * FROM packages WHERE id = ?`, id);
+    const existing = await get(`SELECT * FROM packages WHERE id = ? AND owner_id = ?`, id, req.user.id);
     if (!existing) throw notFound("Package not found.");
     const values = parsePackage(req.body || {}, { partial: true });
     const entries = Object.entries(values);
@@ -123,9 +129,10 @@ packagesRouter.patch(
     try {
       await tx(async () => {
         await run(
-          `UPDATE packages SET ${entries.map(([k]) => `${k} = ?`).join(", ")} WHERE id = ?`,
+          `UPDATE packages SET ${entries.map(([k]) => `${k} = ?`).join(", ")} WHERE id = ? AND owner_id = ?`,
           ...entries.map(([, v]) => v),
           id,
+          req.user.id,
         );
         await audit({
           entity: "package",
@@ -133,6 +140,7 @@ packagesRouter.patch(
           action: "update",
           summary: `Package "${existing.name}" updated`,
           actorId: req.user.id,
+          ownerId: req.user.id,
         });
       });
     } catch (err) {
@@ -144,7 +152,7 @@ packagesRouter.patch(
       throw err;
     }
 
-    res.json({ package: mapPackage(await get(`${SELECT_PACKAGES} WHERE pkg.id = ?`, id)) });
+    res.json({ package: mapPackage(await get(`${SELECT_PACKAGES} AND pkg.id = ?`, req.user.id, id)) });
   }),
 );
 
@@ -152,9 +160,13 @@ packagesRouter.delete(
   "/:id",
   handler(async (req, res) => {
     const id = requireId(req.params.id);
-    const existing = await get(`SELECT * FROM packages WHERE id = ?`, id);
+    const existing = await get(`SELECT * FROM packages WHERE id = ? AND owner_id = ?`, id, req.user.id);
     if (!existing) throw notFound("Package not found.");
-    const inUse = await get(`SELECT COUNT(*) AS n FROM subscribers WHERE package_id = ?`, id);
+    const inUse = await get(
+      `SELECT COUNT(*) AS n FROM subscribers WHERE package_id = ? AND owner_id = ?`,
+      id,
+      req.user.id,
+    );
     if (Number(inUse.n) > 0) {
       throw new HttpError(
         409,
@@ -163,13 +175,14 @@ packagesRouter.delete(
     }
     try {
       await tx(async () => {
-        await run(`DELETE FROM packages WHERE id = ?`, id);
+        await run(`DELETE FROM packages WHERE id = ? AND owner_id = ?`, id, req.user.id);
         await audit({
           entity: "package",
           entityId: null,
           action: "delete",
           summary: `Package "${existing.name}" deleted`,
           actorId: req.user.id,
+          ownerId: req.user.id,
         });
       });
     } catch (err) {

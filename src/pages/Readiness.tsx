@@ -422,12 +422,9 @@ export default function Readiness() {
           <IconAlert size={15} />
         </span>
         <p>
-          Some checks can only pass in production (HTTPS, a real domain, analytics with consent).{" "}
-          <Link to="/help" className="tip__link">
-            Read the FAQ
-          </Link>{" "}
-          before going live, and take a fresh backup from the{" "}
-          <Link to="/backup" className="tip__link">Backup page</Link>.
+          Some checks can only pass in production (HTTPS, a real domain, analytics with consent).
+          Take a fresh backup from the{" "}
+          <Link to="/backup" className="tip__link">Backup page</Link> before going live.
         </p>
       </div>
     </div>

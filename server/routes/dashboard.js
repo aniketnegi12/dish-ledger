@@ -15,7 +15,7 @@ function shiftMonth(isoMonthStart, delta) {
 
 dashboardRouter.get(
   "/summary",
-  handler(async (_req, res) => {
+  handler(async (req, res) => {
     const today = localToday();
     const in7 = addDays(today, 7);
     const month = monthStart(today);
@@ -30,10 +30,12 @@ dashboardRouter.get(
          COALESCE(SUM(status = 'active' AND next_renewal_date < ?), 0)          AS overdue,
          COALESCE(SUM(status = 'active' AND next_renewal_date BETWEEN ? AND ?), 0) AS due_soon,
          COALESCE(SUM(status = 'active' AND next_renewal_date IS NULL), 0)      AS unscheduled
-       FROM v_subscriber_overview`,
+       FROM v_subscriber_overview
+      WHERE owner_id = ?`,
       today,
       today,
       in7,
+      req.user.id,
     );
 
     const money = await get(
@@ -41,17 +43,20 @@ dashboardRouter.get(
          COALESCE(SUM(CASE WHEN paid_on = ? THEN amount_paise END), 0) AS today_total,
          COALESCE(SUM(CASE WHEN paid_on >= ? THEN amount_paise END), 0) AS month_total,
          COUNT(CASE WHEN paid_on >= ? THEN 1 END) AS month_count
-       FROM payments`,
+       FROM payments
+      WHERE owner_id = ?`,
       today,
       month,
       month,
+      req.user.id,
     );
 
     const trendRows = await all(
       `SELECT strftime('%Y-%m', paid_on) AS month, COALESCE(SUM(amount_paise),0) AS total,
               COUNT(*) AS receipts
-         FROM payments WHERE paid_on >= ?
+         FROM payments WHERE owner_id = ? AND paid_on >= ?
         GROUP BY month ORDER BY month`,
+      req.user.id,
       trendStart,
     );
     const trendMap = new Map(trendRows.map((r) => [r.month, r]));
@@ -69,14 +74,17 @@ dashboardRouter.get(
     const upcoming = await all(
       `SELECT id, name, vc_no, next_renewal_date, package_name, total_paid_paise
          FROM v_subscriber_overview
-        WHERE status = 'active' AND next_renewal_date IS NOT NULL
+        WHERE owner_id = ? AND status = 'active' AND next_renewal_date IS NOT NULL
         ORDER BY next_renewal_date ASC LIMIT 6`,
+      req.user.id,
     );
 
     const activity = await all(
       `SELECT a.*, u.display_name AS actor_name
          FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id
+        WHERE a.owner_id = ?
         ORDER BY a.id DESC LIMIT 8`,
+      req.user.id,
     );
 
     const packageBreakdown = await all(
@@ -84,10 +92,12 @@ dashboardRouter.get(
               COUNT(DISTINCT s.id) AS connections,
               COALESCE(SUM(pay.amount_paise), 0) AS revenue
          FROM packages pkg
-         LEFT JOIN subscribers s ON s.package_id = pkg.id
-         LEFT JOIN payments pay ON pay.subscriber_id = s.id
+         LEFT JOIN subscribers s ON s.package_id = pkg.id AND s.owner_id = pkg.owner_id
+         LEFT JOIN payments pay ON pay.subscriber_id = s.id AND pay.owner_id = pkg.owner_id
+        WHERE pkg.owner_id = ?
         GROUP BY pkg.id
         ORDER BY connections DESC, pkg.name`,
+      req.user.id,
     );
 
     res.json({

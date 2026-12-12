@@ -27,8 +27,8 @@ paymentsRouter.get(
     const to = req.query.to ? requireDate(req.query.to, "to") : null;
     const subscriberId = req.query.subscriberId ? requireId(req.query.subscriberId, "subscriberId") : null;
 
-    const where = [];
-    const params = [];
+    const where = ["p.owner_id = ?"];
+    const params = [req.user.id];
     if (search) {
       const like = `%${search}%`;
       where.push(`(s.name LIKE ? OR s.vc_no LIKE ? OR s.stb_no LIKE ? OR IFNULL(p.reference,'') LIKE ?)`);
@@ -46,7 +46,7 @@ paymentsRouter.get(
       where.push(`p.paid_on <= ?`);
       params.push(to);
     }
-    const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const clause = `WHERE ${where.join(" AND ")}`;
 
     const totalRow = await get(
       `SELECT COUNT(*) AS n, COALESCE(SUM(p.amount_paise),0) AS sum
@@ -119,6 +119,7 @@ paymentsRouter.post(
         advanceRenewal: body.advanceRenewal !== false,
       },
       req.user.id,
+      req.user.id,
     );
 
     const payment = await get(
@@ -128,14 +129,15 @@ paymentsRouter.post(
          JOIN subscribers s ON s.id = p.subscriber_id
          LEFT JOIN packages pkg ON pkg.id = p.package_id
          LEFT JOIN users u ON u.id = p.recorded_by
-        WHERE p.id = ?`,
+        WHERE p.id = ? AND p.owner_id = ?`,
       result.paymentId,
+      req.user.id,
     );
 
     res.status(201).json({
       ...result,
       payment: mapPayment(payment),
-      subscriber: mapSubscriber(await subscriberRow(subscriberId)),
+      subscriber: mapSubscriber(await subscriberRow(subscriberId, req.user.id)),
     });
   }),
 );
@@ -147,11 +149,11 @@ paymentsRouter.delete(
     if (req.user.role !== "admin") {
       throw new HttpError(403, "Only an admin can delete a payment.");
     }
-    const result = await deletePaymentCore(id, req.user.id);
+    const result = await deletePaymentCore(id, req.user.id, req.user.id);
     res.json({
       ok: true,
       ...result,
-      subscriber: mapSubscriber(await subscriberRow(result.subscriberId)),
+      subscriber: mapSubscriber(await subscriberRow(result.subscriberId, req.user.id)),
     });
   }),
 );

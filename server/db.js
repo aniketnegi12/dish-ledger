@@ -101,14 +101,15 @@ export async function tx(fn) {
   }
 }
 
-export async function audit({ entity, entityId = null, action, summary, actorId = null }) {
+export async function audit({ entity, entityId = null, action, summary, actorId = null, ownerId = null }) {
   await run(
-    `INSERT INTO audit_log (entity, entity_id, action, summary, actor_id) VALUES (?, ?, ?, ?, ?)`,
+    `INSERT INTO audit_log (entity, entity_id, action, summary, actor_id, owner_id) VALUES (?, ?, ?, ?, ?, ?)`,
     entity,
     entityId,
     action,
     summary,
     actorId,
+    ownerId,
   );
 }
 

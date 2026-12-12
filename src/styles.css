@@ -3706,6 +3706,42 @@ html {
   gap: 8px;
 }
 
+.contact-panel__form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.contact-panel__label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.contact-panel__textarea {
+  min-height: 96px;
+  resize: vertical;
+  font-family: inherit;
+  line-height: 1.5;
+}
+
+.contact-panel__form .btn {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+.btn-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .contact-panel__link {
   display: inline-flex;
   align-items: center;

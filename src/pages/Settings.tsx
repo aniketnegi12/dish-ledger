@@ -12,13 +12,9 @@ import {
   IconDownload,
   IconRefresh,
   IconShield,
-  IconTrash,
-  IconPlus,
-  IconUsers,
 } from "../components/Icons";
 import { formatDateTime } from "../format";
 import { useApi, useDocumentTitle } from "../hooks";
-import type { TeamUser } from "../types";
 
 const bytes = (value: number) => {
   if (!value) return "—";
@@ -34,16 +30,13 @@ const bytes = (value: number) => {
 
 export default function Settings() {
   useDocumentTitle("Settings");
-  const { user } = useAuth();
-  const isAdmin = user?.role === "admin";
-
   return (
     <div className="page">
       <header className="page__head">
         <div>
           <p className="eyebrow">Housekeeping</p>
           <h1>Settings</h1>
-          <p className="page__sub">Manage the people who use this ledger and its operational settings.</p>
+          <p className="page__sub">Operational settings for your ledger.</p>
         </div>
       </header>
 
@@ -58,7 +51,6 @@ export default function Settings() {
           </Link>
         </header>
       </section>
-      {isAdmin ? <TeamPanel /> : null}
     </div>
   );
 }
@@ -233,310 +225,6 @@ export function BackupPanel({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
-function TeamPanel() {
-  const toast = useToast();
-  const { user } = useAuth();
-  const users = useApi(() => api.users.list(), []);
-  const [creating, setCreating] = useState(false);
-  const [removing, setRemoving] = useState<TeamUser | null>(null);
-  const [resetting, setResetting] = useState<TeamUser | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const changeRole = async (member: TeamUser, role: "admin" | "operator") => {
-    try {
-      await api.users.update(member.id, { role });
-      toast({ title: "Role updated", message: `${member.displayName} is now ${role}.`, tone: "success" });
-      users.reload();
-    } catch (err) {
-      toast({ title: "Could not change role", message: err instanceof Error ? err.message : undefined, tone: "error" });
-    }
-  };
-
-  const remove = async () => {
-    if (!removing) return;
-    setBusy(true);
-    try {
-      await api.users.remove(removing.id);
-      toast({ title: "Person removed", message: removing.displayName, tone: "info" });
-      setRemoving(null);
-      users.reload();
-    } catch (err) {
-      toast({ title: "Could not remove", message: err instanceof Error ? err.message : undefined, tone: "error" });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <section className="card glass">
-      <header className="card__head card__head--wrap">
-        <div>
-          <h2>Team</h2>
-          <p>Administrators can delete records and manage backups; operators run the counter.</p>
-        </div>
-        <button type="button" className="btn btn--primary btn--small" onClick={() => setCreating(true)}>
-          <IconPlus size={15} /> Add person
-        </button>
-      </header>
-
-      {users.error ? <p className="inline-error">{users.error}</p> : null}
-
-      <div className="table-wrap">
-        <table className="data-table data-table--compact">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Username</th>
-              <th>Role</th>
-              <th>Added</th>
-              <th aria-label="Actions" />
-            </tr>
-          </thead>
-          <tbody>
-            {(users.data?.items ?? []).map((member) => (
-              <tr key={member.id}>
-                <td>{member.displayName}</td>
-                <td className="mono">{member.username}</td>
-                <td>
-                  <select
-                    className="input input--compact"
-                    value={member.role}
-                    onChange={(event) => changeRole(member, event.target.value as "admin" | "operator")}
-                    aria-label={`Role for ${member.displayName}`}
-                  >
-                    <option value="admin">Administrator</option>
-                    <option value="operator">Operator</option>
-                  </select>
-                </td>
-                <td className="muted-cell">{formatDateTime(member.createdAt)}</td>
-                <td>
-                  <div className="modal__inline-actions">
-                    <button type="button" className="btn btn--ghost btn--small" onClick={() => setResetting(member)}>
-                      Reset password
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn icon-btn--small icon-btn--danger"
-                      onClick={() => setRemoving(member)}
-                      disabled={member.id === user?.id}
-                      aria-label={`Remove ${member.displayName}`}
-                    >
-                      <IconTrash size={15} />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <UserFormModal
-        open={creating}
-        onClose={() => setCreating(false)}
-        onSaved={() => {
-          setCreating(false);
-          users.reload();
-        }}
-      />
-
-      <ResetPasswordModal
-        member={resetting}
-        onClose={() => setResetting(null)}
-        onSaved={() => {
-          setResetting(null);
-          users.reload();
-        }}
-      />
-
-      <Modal
-        open={Boolean(removing)}
-        onClose={() => setRemoving(null)}
-        title={`Remove ${removing?.displayName ?? "this person"}?`}
-        subtitle="They lose access immediately."
-        footer={
-          <div className="modal__inline-actions">
-            <button type="button" className="btn btn--ghost" onClick={() => setRemoving(null)}>
-              Cancel
-            </button>
-            <button type="button" className="btn btn--danger" onClick={remove} disabled={busy}>
-              Remove
-            </button>
-          </div>
-        }
-      >
-        <p className="modal-text">
-          Their record goes away, but payments they recorded stay in the ledger with their name attached.
-        </p>
-      </Modal>
-    </section>
-  );
-}
-
-function UserFormModal({
-  open,
-  onClose,
-  onSaved,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const toast = useToast();
-  const [draft, setDraft] = useState({ username: "", displayName: "", password: "", role: "operator" });
-  const [error, setError] = useState("");
-  const [fields, setFields] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setError("");
-    setFields({});
-    setBusy(true);
-    try {
-      await api.users.create({
-        username: draft.username.trim(),
-        displayName: draft.displayName.trim(),
-        password: draft.password,
-        role: draft.role as "admin" | "operator",
-      });
-      toast({ title: "Person added", message: draft.displayName, tone: "success" });
-      setDraft({ username: "", displayName: "", password: "", role: "operator" });
-      onSaved();
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-        setFields(err.fields || {});
-      } else {
-        setError("Could not add that person.");
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal open={open} onClose={onClose} title="Add a person" subtitle="They sign in with this username and password.">
-      <form className="form" onSubmit={submit}>
-        <FormError>{error}</FormError>
-        <Field label="Display name" htmlFor="user-name" error={fields.displayName} required>
-          <input
-            id="user-name"
-            className="input"
-            value={draft.displayName}
-            onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
-            required
-          />
-        </Field>
-        <Field label="Username" htmlFor="user-username" error={fields.username} required>
-          <input
-            id="user-username"
-            className="input"
-            autoComplete="off"
-            value={draft.username}
-            onChange={(event) => setDraft({ ...draft, username: event.target.value })}
-            required
-          />
-        </Field>
-        <Field label="Temporary password" htmlFor="user-password" error={fields.password} required>
-          <input
-            id="user-password"
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            value={draft.password}
-            onChange={(event) => setDraft({ ...draft, password: event.target.value })}
-            required
-          />
-        </Field>
-        <Field label="Role" htmlFor="user-role">
-          <select
-            id="user-role"
-            className="input"
-            value={draft.role}
-            onChange={(event) => setDraft({ ...draft, role: event.target.value })}
-          >
-            <option value="operator">Operator</option>
-            <option value="admin">Administrator</option>
-          </select>
-        </Field>
-        <div className="modal__inline-actions">
-          <button type="button" className="btn btn--ghost" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn--primary" disabled={busy}>
-            {busy ? "Adding…" : "Add person"}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function ResetPasswordModal({
-  member,
-  onClose,
-  onSaved,
-}: {
-  member: TeamUser | null;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const toast = useToast();
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!member) return;
-    setError("");
-    setBusy(true);
-    try {
-      await api.users.update(member.id, { password });
-      toast({ title: "Password reset", message: `${member.displayName} was signed out.`, tone: "success" });
-      setPassword("");
-      onSaved();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not reset the password.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      open={Boolean(member)}
-      onClose={onClose}
-      title={`Reset password for ${member?.displayName ?? ""}`}
-      subtitle="They will be signed out everywhere."
-    >
-      <form className="form" onSubmit={submit}>
-        <FormError>{error}</FormError>
-        <Field label="New password" htmlFor="reset-password" required>
-          <input
-            id="reset-password"
-            className="input"
-            type="password"
-            autoComplete="new-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            required
-          />
-        </Field>
-        <div className="modal__inline-actions">
-          <button type="button" className="btn btn--ghost" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn--primary" disabled={busy}>
-            {busy ? "Saving…" : "Set password"}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 export function SystemPanel() {
   const status = useApi(() => api.backup.status(), []);
   const data = status.data;
@@ -546,7 +234,7 @@ export function SystemPanel() {
       <header className="card__head">
         <div>
           <h2>Where the data lives</h2>
-          <p>A single SQLite file on the mounted disk — that is what keeps the ledger consistent.</p>
+          <p>One database holds every ledger. Each account sees only its own rows.</p>
         </div>
       </header>
       <dl className="detail-grid">

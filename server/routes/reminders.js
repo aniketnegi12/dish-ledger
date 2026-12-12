@@ -33,10 +33,12 @@ remindersRouter.get(
       `SELECT id, name, vc_no, stb_no, mobile, package_name, package_price_paise,
               next_renewal_date, status, last_reminded_on, total_paid_paise
          FROM v_subscriber_overview
-        WHERE status = 'active'
+        WHERE owner_id = ?
+          AND status = 'active'
           AND next_renewal_date IS NOT NULL
           AND next_renewal_date <= ?
         ORDER BY next_renewal_date ASC, name COLLATE NOCASE`,
+      req.user.id,
       horizon,
     );
 
@@ -45,7 +47,9 @@ remindersRouter.get(
          FROM reminders r
          JOIN subscribers s ON s.id = r.subscriber_id
          LEFT JOIN users u ON u.id = r.sent_by
+        WHERE r.owner_id = ?
         ORDER BY r.id DESC LIMIT 12`,
+      req.user.id,
     );
 
     const items = rows.map((row) => ({
@@ -94,26 +98,37 @@ remindersRouter.post(
       fallback: "whatsapp",
     });
     const note = requireText(req.body?.note, "note", { max: 300, optional: true });
-    const subscriber = await get(`SELECT id, name FROM subscribers WHERE id = ?`, id);
+    const subscriber = await get(
+      `SELECT id, name FROM subscribers WHERE id = ? AND owner_id = ?`,
+      id,
+      req.user.id,
+    );
     if (!subscriber) throw notFound("Subscriber not found.");
 
     const today = localToday();
     await tx(async () => {
       await run(
-        `INSERT INTO reminders (subscriber_id, channel, sent_on, note, sent_by) VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO reminders (owner_id, subscriber_id, channel, sent_on, note, sent_by) VALUES (?, ?, ?, ?, ?, ?)`,
+        req.user.id,
         id,
         channel,
         today,
         note,
         req.user.id,
       );
-      await run(`UPDATE subscribers SET last_reminded_on = ? WHERE id = ?`, today, id);
+      await run(
+        `UPDATE subscribers SET last_reminded_on = ? WHERE id = ? AND owner_id = ?`,
+        today,
+        id,
+        req.user.id,
+      );
       await audit({
         entity: "reminder",
         entityId: id,
         action: "send",
         summary: `Renewal reminder sent to ${subscriber.name} (${channel.replace("_", " ")})`,
         actorId: req.user.id,
+        ownerId: req.user.id,
       });
     });
 

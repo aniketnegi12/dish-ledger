@@ -14,7 +14,6 @@ import {
   IconChat,
   IconClose,
   IconDashboard,
-  IconHelp,
   IconKey,
   IconLogo,
   IconLogout,
@@ -44,7 +43,6 @@ const NAV_MORE = [
   { to: "/activity", label: "Activity", icon: IconTrend, end: false },
   { to: "/backup", label: "Backup", icon: IconShield, end: false },
   { to: "/settings", label: "Settings", icon: IconShield, end: false },
-  { to: "/help", label: "Help & FAQ", icon: IconHelp, end: false },
   { to: "/readiness", label: "Launch check", icon: IconRocket, end: false },
 ];
 
@@ -146,7 +144,7 @@ export default function Layout() {
             <Avatar name={user?.displayName || "Admin"} size="sm" />
             <span className="user-chip__text">
               <strong>{user?.displayName}</strong>
-              <small>{user?.role === "admin" ? "Administrator" : "Operator"}</small>
+              <small>{user?.username ? `@${user.username}` : "Account"}</small>
             </span>
           </div>
           <div className="user-chip__actions">

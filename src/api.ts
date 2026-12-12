@@ -11,7 +11,6 @@ import type {
   Subscriber,
   SubscriberDetail,
   SubscriberPage,
-  TeamUser,
   User,
 } from "./types";
 
@@ -113,6 +112,8 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ username, password }),
       }),
+    signup: (input: { username: string; displayName: string; password: string; email?: string }) =>
+      request<{ user: User }>("/auth/signup", { method: "POST", body: JSON.stringify(input) }),
     logout: () => request<{ ok: true }>("/auth/logout", { method: "POST" }),
     changePassword: (currentPassword: string, newPassword: string) =>
       request<{ ok: true }>("/auth/password", {
@@ -180,13 +181,12 @@ export const api = {
         body: JSON.stringify(input),
       }),
   },
-  users: {
-    list: () => request<{ items: TeamUser[] }>("/users"),
-    create: (input: { username: string; displayName: string; password: string; role: "admin" | "operator" }) =>
-      request<{ user: TeamUser }>("/users", { method: "POST", body: JSON.stringify(input) }),
-    update: (id: number, input: { displayName?: string; role?: "admin" | "operator"; password?: string }) =>
-      request<{ user: TeamUser }>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
-    remove: (id: number) => request<{ ok: true }>(`/users/${id}`, { method: "DELETE" }),
+  contact: {
+    send: (input: { subject: string; message: string }) =>
+      request<{ ok: boolean; sent: boolean }>("/contact", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
   },
   backup: {
     status: () => request<BackupStatus>("/backup"),

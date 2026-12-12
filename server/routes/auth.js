@@ -15,7 +15,8 @@ import {
   verifyPassword,
 } from "../auth.js";
 import { audit, get, run } from "../db.js";
-import { HttpError, handler, requireText } from "../utils.js";
+import { createDefaultPackages } from "../seed.js";
+import { HttpError, badRequest, handler, requireText } from "../utils.js";
 
 export const authRouter = Router();
 
@@ -23,8 +24,66 @@ const publicUser = (u) => ({
   id: u.id,
   username: u.username,
   displayName: u.display_name,
+  email: u.email ?? null,
   role: u.role,
 });
+
+authRouter.post(
+  "/signup",
+  loginLimiter,
+  handler(async (req, res) => {
+    const username = requireText(req.body?.username, "username", { max: 60, label: "Username" });
+    const displayName = requireText(req.body?.displayName, "displayName", {
+      max: 80,
+      label: "Your name",
+    });
+    const email = requireText(req.body?.email, "email", { max: 120, optional: true });
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+
+    if (!/^[a-zA-Z0-9._-]{3,60}$/.test(username)) {
+      throw badRequest("Username may only use letters, numbers, dot, dash or underscore.", {
+        username: "Invalid username",
+      });
+    }
+    if (password.length < 8) {
+      throw badRequest("Password must be at least 8 characters.", {
+        password: "At least 8 characters",
+      });
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw badRequest("Enter a valid email address.", { email: "Invalid email" });
+    }
+
+    const existing = await get(`SELECT id FROM users WHERE username = ?`, username);
+    if (existing) {
+      throw new HttpError(409, "That username is already taken.", { username: "Already in use" });
+    }
+
+    const info = await run(
+      `INSERT INTO users (username, display_name, password_hash, email, role) VALUES (?, ?, ?, ?, 'admin')`,
+      username,
+      displayName,
+      hashPassword(password),
+      email ?? null,
+    );
+    const userId = Number(info.lastInsertRowid);
+    await createDefaultPackages(userId);
+
+    const { token } = await createSession(userId);
+    sessionCookie(res, token, SESSION_TTL_SECONDS);
+    await audit({
+      entity: "auth",
+      entityId: userId,
+      action: "signup",
+      summary: `${displayName} created the account ${username}`,
+      actorId: userId,
+      ownerId: userId,
+    });
+
+    const user = await get(`SELECT * FROM users WHERE id = ?`, userId);
+    res.status(201).json({ user: publicUser(user) });
+  }),
+);
 
 authRouter.post(
   "/login",
@@ -48,6 +107,7 @@ authRouter.post(
       action: "login",
       summary: `${user.display_name} signed in`,
       actorId: user.id,
+      ownerId: user.id,
     });
     res.json({ user: publicUser(user) });
   }),
@@ -67,6 +127,7 @@ authRouter.post(
         action: "logout",
         summary: `${user.display_name} signed out`,
         actorId: user.id,
+        ownerId: user.id,
       });
     }
     res.json({ ok: true });
@@ -108,6 +169,7 @@ authRouter.post(
       action: "password_change",
       summary: `${user.display_name} changed their password`,
       actorId: user.id,
+      ownerId: user.id,
     });
     res.json({ ok: true });
   }),

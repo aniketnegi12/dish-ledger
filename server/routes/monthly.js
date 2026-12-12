@@ -30,14 +30,14 @@ monthlyRouter.get(
     const filter = String(req.query.filter || "all");
     const { start, end } = monthBounds(month);
 
-    const where = [];
-    const params = [];
+    const where = ["s.owner_id = ?"];
+    const params = [req.user.id];
     if (search) {
       const like = `%${search}%`;
       where.push(`(s.name LIKE ? OR s.vc_no LIKE ? OR s.stb_no LIKE ? OR IFNULL(s.mobile,'') LIKE ?)`);
       params.push(like, like, like, like);
     }
-    const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+    const clause = `WHERE ${where.join(" AND ")}`;
 
     // One row per connection, with that month's receipts aggregated in SQL.
     const rows = await all(
@@ -114,7 +114,8 @@ monthlyRouter.get(
     }
     const monthRow = await get(
       `SELECT COALESCE(SUM(amount_paise),0) AS collected, COUNT(*) AS receipts
-         FROM payments WHERE paid_on BETWEEN ? AND ?`,
+         FROM payments WHERE owner_id = ? AND paid_on BETWEEN ? AND ?`,
+      req.user.id,
       `${months[0].month}-01`,
       monthBounds(months[months.length - 1].month).end,
     );
@@ -122,8 +123,9 @@ monthlyRouter.get(
       `SELECT strftime('%Y-%m', paid_on) AS month,
               COALESCE(SUM(amount_paise),0) AS collected, COUNT(*) AS receipts
          FROM payments
-        WHERE paid_on >= ? AND paid_on <= ?
+        WHERE owner_id = ? AND paid_on >= ? AND paid_on <= ?
         GROUP BY month`,
+      req.user.id,
       `${months[0].month}-01`,
       monthBounds(months[months.length - 1].month).end,
     );

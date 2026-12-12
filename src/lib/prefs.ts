@@ -1,10 +1,11 @@
 /* Small, dependency-free persistence helpers for UI preferences. */
 
 declare const __BUILD_TIME__: string;
+declare const __APP_VERSION__: string;
 
 export const BUILD_TIME = typeof __BUILD_TIME__ === "string" ? __BUILD_TIME__ : new Date().toISOString();
 
-export const APP_VERSION = "1.0.8";
+export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "0.0.0";
 
 /* --------------------------------- theme --------------------------------- */
 

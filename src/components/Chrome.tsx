@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useToast } from "../App";
-import { copyText } from "../lib/clipboard";
+import { api, ApiError } from "../api";
 import {
   APP_VERSION,
   BUILD_TIME,
   applyTheme,
-  describeAttribution,
-  readAttribution,
   readConsent,
   readTheme,
   saveConsent,
@@ -19,8 +18,6 @@ import {
   IconChat,
   IconCheck,
   IconClose,
-  IconCopy,
-  IconHelp,
   IconMoon,
   IconRocket,
   IconShield,
@@ -104,7 +101,7 @@ export function CookieBanner() {
     setConsent(next);
     toast({
       title: next === "all" ? "Thanks — preferences saved" : "Essential cookies only",
-      message: "You can change this any time from Help.",
+      message: "You can change this any time from Settings.",
       tone: "info",
     });
   };
@@ -147,6 +144,9 @@ export function FloatingContact() {
   const location = useLocation();
   const toast = useToast();
   const [open, setOpen] = useState(false);
+  const [subject, setSubject] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -169,62 +169,69 @@ export function FloatingContact() {
     };
   }, [open]);
 
-  const message = [
-    "Hi — I need a hand with Dish Ledger.",
-    `Page: ${location.pathname}`,
-    `Version: ${APP_VERSION} (built ${new Date(BUILD_TIME).toLocaleString("en-IN")})`,
-    `Source: ${describeAttribution(readAttribution())}`,
-    `Browser: ${navigator.userAgent}`,
-    `Viewport: ${window.innerWidth}×${window.innerHeight}`,
-    "",
-    "What happened:",
-  ].join("\n");
-
-  const onCopy = async () => {
-    const ok = await copyText(message);
-    toast({
-      title: ok ? "Message copied" : "Could not copy",
-      message: ok ? "Paste it wherever you talk to your support contact." : "Copy the details manually.",
-      tone: ok ? "success" : "error",
-    });
+  const send = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await api.contact.send({ subject, message });
+      toast({ title: "Message sent", message: "It reached the Dish Ledger inbox.", tone: "success" });
+      setSubject("");
+      setMessage("");
+      setOpen(false);
+    } catch (err) {
+      toast({
+        title: "Message not sent",
+        message: err instanceof ApiError ? err.message : "Check your connection and try again.",
+        tone: "error",
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <div className="contact-fab" ref={panelRef}>
       {open ? (
-        <div className="contact-panel glass" role="dialog" aria-label="Contact and support">
+        <div className="contact-panel glass" role="dialog" aria-label="Contact the owner">
           <header className="contact-panel__head">
             <div>
-              <h2>Need a hand?</h2>
-              <p>A ready-to-send note with the context support needs.</p>
+              <h2>Send a message</h2>
+              <p>It goes straight to the Dish Ledger inbox.</p>
             </div>
             <button type="button" className="icon-btn icon-btn--small" onClick={() => setOpen(false)} aria-label="Close contact panel">
               <IconClose size={16} />
             </button>
           </header>
-          <pre className="contact-panel__preview">{message}</pre>
-          <div className="contact-panel__actions">
-            <button type="button" className="btn btn--ghost btn--small" onClick={onCopy}>
-              <IconCopy size={15} /> Copy message
+          <form className="contact-panel__form" onSubmit={send}>
+            <label className="contact-panel__label" htmlFor="contact-subject">
+              Subject
+            </label>
+            <input
+              id="contact-subject"
+              className="input"
+              value={subject}
+              onChange={(event) => setSubject(event.target.value)}
+              maxLength={120}
+              placeholder="Ledger question"
+              required
+            />
+            <label className="contact-panel__label" htmlFor="contact-message">
+              Message
+            </label>
+            <textarea
+              id="contact-message"
+              className="input contact-panel__textarea"
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              maxLength={2000}
+              rows={5}
+              placeholder="Write what you need help with."
+              required
+            />
+            <button type="submit" className="btn btn--primary btn--small" disabled={busy}>
+              {busy ? "Sending…" : "Send message"}
             </button>
-            <a
-              className="btn btn--ghost btn--small"
-              href={`https://wa.me/?text=${encodeURIComponent(message)}`}
-              target="_blank"
-              rel="noreferrer noopener"
-            >
-              <IconChat size={15} /> WhatsApp
-            </a>
-            <a
-              className="btn btn--primary btn--small"
-              href={`mailto:?subject=${encodeURIComponent("Dish Ledger support")}&body=${encodeURIComponent(message)}`}
-            >
-              Email it
-            </a>
-          </div>
-          <Link to="/help" className="contact-panel__link" onClick={() => setOpen(false)}>
-            <IconHelp size={14} /> Browse the help centre
-          </Link>
+          </form>
         </div>
       ) : null}
       <button
@@ -261,11 +268,10 @@ export function AppFooter() {
         </span>
       </div>
       <nav className="app-footer__links" aria-label="Footer">
-        <Link to="/help">Help &amp; FAQ</Link>
         <Link to="/readiness">
           <IconRocket size={13} /> Launch check
         </Link>
-        <span className="app-footer__local">Local-first · SQLite</span>
+        <span className="app-footer__local">Private ledger for every account</span>
       </nav>
     </footer>
   );

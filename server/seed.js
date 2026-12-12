@@ -3,7 +3,7 @@ import { hashPassword } from "./auth.js";
 import { recordPaymentCore } from "./ledger.js";
 import { addDays, localToday } from "./utils.js";
 
-const DEFAULT_PACKAGES = [
+export const DEFAULT_PACKAGES = [
   {
     name: "Dish Family",
     price_paise: 25000,
@@ -37,6 +37,28 @@ const DEFAULT_PACKAGES = [
 export const ADMIN_USERNAME = process.env.ADMIN_USERNAME || "admin";
 export const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin123";
 
+/**
+ * Every account starts with the same four packages, so a new ledger is not
+ * empty and nobody shares another account's package list.
+ */
+export async function createDefaultPackages(ownerId) {
+  const count = await get(`SELECT COUNT(*) AS n FROM packages WHERE owner_id = ?`, ownerId);
+  if (Number(count.n) > 0) return 0;
+  for (const pkg of DEFAULT_PACKAGES) {
+    await run(
+      `INSERT INTO packages (owner_id, name, price_paise, duration_days, channels, description)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      ownerId,
+      pkg.name,
+      pkg.price_paise,
+      pkg.duration_days,
+      pkg.channels,
+      pkg.description,
+    );
+  }
+  return DEFAULT_PACKAGES.length;
+}
+
 async function seedUsers() {
   const count = await get(`SELECT COUNT(*) AS n FROM users`);
   if (Number(count.n) > 0) return false;
@@ -49,21 +71,6 @@ async function seedUsers() {
   return true;
 }
 
-async function seedPackages() {
-  const count = await get(`SELECT COUNT(*) AS n FROM packages`);
-  if (Number(count.n) > 0) return;
-  for (const pkg of DEFAULT_PACKAGES) {
-    await run(
-      `INSERT INTO packages (name, price_paise, duration_days, channels, description) VALUES (?, ?, ?, ?, ?)`,
-      pkg.name,
-      pkg.price_paise,
-      pkg.duration_days,
-      pkg.channels,
-      pkg.description,
-    );
-  }
-}
-
 function demoEnabled() {
   const flag = process.env.SEED_DEMO;
   if (flag === "false") return false;
@@ -73,12 +80,12 @@ function demoEnabled() {
   return process.env.NODE_ENV !== "production";
 }
 
-async function seedDemo() {
+async function seedDemo(ownerId) {
   if (!demoEnabled()) return;
-  const count = await get(`SELECT COUNT(*) AS n FROM subscribers`);
+  const count = await get(`SELECT COUNT(*) AS n FROM subscribers WHERE owner_id = ?`, ownerId);
   if (Number(count.n) > 0) return;
 
-  const packages = await all(`SELECT * FROM packages ORDER BY price_paise`);
+  const packages = await all(`SELECT * FROM packages WHERE owner_id = ? ORDER BY price_paise`, ownerId);
   if (!packages.length) return;
   const byName = (name) => packages.find((p) => p.name === name) || packages[0];
   const today = localToday();
@@ -147,14 +154,13 @@ async function seedDemo() {
     },
   ];
 
-  const admin = await get(`SELECT id FROM users ORDER BY id LIMIT 1`);
-
   for (const person of people) {
     await tx(async () => {
       const info = await run(
         `INSERT INTO subscribers
-          (name, vc_no, stb_no, mobile, address, status, package_id, activation_date, next_renewal_date)
-         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, NULL)`,
+          (owner_id, name, vc_no, stb_no, mobile, address, status, package_id, activation_date, next_renewal_date)
+         VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, NULL)`,
+        ownerId,
         person.name,
         person.vcNo,
         person.stbNo,
@@ -174,18 +180,20 @@ async function seedDemo() {
             method: daysAgo % 2 ? "cash" : "upi",
             note: daysAgo === 0 ? "Renewal at counter" : null,
           },
-          admin?.id ?? null,
+          ownerId,
+          ownerId,
         );
       }
       if (person.status === "deactivated") {
-        await run(`UPDATE subscribers SET status = 'deactivated' WHERE id = ?`, id);
+        await run(`UPDATE subscribers SET status = 'deactivated' WHERE id = ? AND owner_id = ?`, id, ownerId);
       }
       await audit({
         entity: "subscriber",
         entityId: id,
         action: "create",
         summary: `${person.name} added (demo record)`,
-        actorId: admin?.id ?? null,
+        actorId: ownerId,
+        ownerId,
       });
     });
   }
@@ -193,8 +201,11 @@ async function seedDemo() {
 
 export async function ensureSeed() {
   const createdAdmin = await seedUsers();
-  await seedPackages();
-  await seedDemo();
+  const admin = await get(`SELECT id FROM users ORDER BY id LIMIT 1`);
+  if (admin) {
+    await createDefaultPackages(admin.id);
+    await seedDemo(admin.id);
+  }
   return { createdAdmin };
 }
 

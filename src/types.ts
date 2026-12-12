@@ -2,6 +2,7 @@ export type User = {
   id: number;
   username: string;
   displayName: string;
+  email?: string | null;
   role: "admin" | "operator";
 };
 
@@ -228,14 +229,6 @@ export type ReminderPage = {
   items: ReminderItem[];
   totals: { due: number; overdue: number; remindedToday: number };
   history: ReminderEntry[];
-};
-
-export type TeamUser = {
-  id: number;
-  username: string;
-  displayName: string;
-  role: "admin" | "operator";
-  createdAt: string;
 };
 
 export type BackupEntry = { name: string; sizeBytes: number; createdAt: string };
