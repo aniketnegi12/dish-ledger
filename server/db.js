@@ -139,7 +139,7 @@ export function diskStatus() {
 }
 
 const MIGRATION_API = {
-  execute: (sql) => client.execute(sql),
+  execute: (sql, args) => (args === undefined ? client.execute(sql) : client.execute({ sql, args })),
   executeMultiple: (sql) => client.executeMultiple(sql),
   all: (sql, ...params) => all(sql, ...params),
   batch: (statements) => client.batch(statements, "write"),

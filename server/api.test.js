@@ -54,7 +54,7 @@ test("health reports database, schema and disk without a login", async () => {
   const res = await call("/api/health", { auth: false });
   assert.equal(res.status, 200);
   assert.equal(res.json.ok, true);
-  assert.equal(res.json.schemaVersion, 5);
+  assert.equal(res.json.schemaVersion, 6);
   assert.ok(res.json.disk.freeBytes > 0);
 });
 
@@ -238,7 +238,7 @@ test("backups and full export/import round-trip the books", async () => {
   const status = await call("/api/backup");
   assert.equal(status.status, 200);
   assert.ok(status.json.count >= 1);
-  assert.equal(status.json.schemaVersion, 5);
+  assert.equal(status.json.schemaVersion, 6);
 
   const exported = await call("/api/backup/export");
   assert.equal(exported.status, 200);

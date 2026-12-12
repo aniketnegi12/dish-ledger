@@ -179,6 +179,7 @@ CREATE INDEX IF NOT EXISTS idx_snapshots_created ON ledger_snapshots(created_at 
     version: 5,
     name: "one private ledger per account",
     sql: `
+PRAGMA foreign_keys = OFF;
 ALTER TABLE users ADD COLUMN email TEXT;
 ALTER TABLE audit_log ADD COLUMN owner_id INTEGER;
 ALTER TABLE ledger_snapshots ADD COLUMN owner_id INTEGER;
@@ -313,6 +314,113 @@ SELECT
 FROM subscribers s
 LEFT JOIN packages p ON p.id = s.package_id;
 `,
+  },
+  {
+    version: 6,
+    name: "recover rows the account rebuild left behind",
+    // v5 dropped the old parent tables while the new child tables pointed at
+    // them, so the drops cleared package links and removed receipts. The last
+    // snapshot holds the older rows; put back what is missing.
+    after: async (api) => {
+      const snaps = await api.all(`SELECT id, payload FROM ledger_snapshots ORDER BY id DESC`);
+      const owner = Number((await api.all(`SELECT MIN(id) AS id FROM users`))[0]?.id || 0);
+
+      for (const row of snaps) {
+        await api.execute(`UPDATE ledger_snapshots SET owner_id = ? WHERE id = ? AND owner_id IS NULL`, [
+          owner,
+          row.id,
+        ]);
+      }
+      await api.execute(`UPDATE audit_log SET owner_id = ? WHERE owner_id IS NULL`, [owner]);
+
+      let payload = null;
+      for (const row of snaps) {
+        try {
+          const parsed = JSON.parse(row.payload);
+          if (parsed?.tables?.payments) {
+            payload = parsed;
+            break;
+          }
+        } catch {
+          /* not a snapshot */
+        }
+      }
+      if (!payload || !owner) return;
+
+      for (const sub of payload.tables.subscribers ?? []) {
+        if (sub.package_id == null) continue;
+        await api.execute(
+          `UPDATE subscribers SET package_id = ? WHERE id = ? AND owner_id = ? AND package_id IS NULL`,
+          [sub.package_id, sub.id, owner],
+        );
+      }
+
+      const present = new Set((await api.all(`SELECT id FROM payments`)).map((r) => Number(r.id)));
+      for (const pay of payload.tables.payments ?? []) {
+        if (present.has(Number(pay.id))) continue;
+        await api.execute(
+          `INSERT INTO payments
+            (id, owner_id, subscriber_id, package_id, amount_paise, method, reference, paid_on,
+             period_start, period_end, note, recorded_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            pay.id,
+            owner,
+            pay.subscriber_id,
+            pay.package_id ?? null,
+            pay.amount_paise,
+            pay.method ?? "cash",
+            pay.reference ?? null,
+            pay.paid_on,
+            pay.period_start ?? null,
+            pay.period_end ?? null,
+            pay.note ?? null,
+            pay.recorded_by ?? null,
+            pay.created_at ?? new Date().toISOString(),
+          ],
+        );
+      }
+
+      const changes = new Set((await api.all(`SELECT id FROM package_changes`)).map((r) => Number(r.id)));
+      for (const change of payload.tables.package_changes ?? []) {
+        if (changes.has(Number(change.id))) continue;
+        await api.execute(
+          `INSERT INTO package_changes
+            (id, owner_id, subscriber_id, old_package_id, new_package_id, changed_on, note, changed_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            change.id,
+            owner,
+            change.subscriber_id,
+            change.old_package_id ?? null,
+            change.new_package_id,
+            change.changed_on,
+            change.note ?? null,
+            change.changed_by ?? null,
+            change.created_at ?? new Date().toISOString(),
+          ],
+        );
+      }
+
+      const reminders = new Set((await api.all(`SELECT id FROM reminders`)).map((r) => Number(r.id)));
+      for (const note of payload.tables.reminders ?? []) {
+        if (reminders.has(Number(note.id))) continue;
+        await api.execute(
+          `INSERT INTO reminders (id, owner_id, subscriber_id, channel, sent_on, note, sent_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            note.id,
+            owner,
+            note.subscriber_id,
+            note.channel ?? "whatsapp",
+            note.sent_on,
+            note.note ?? null,
+            note.sent_by ?? null,
+            note.created_at ?? new Date().toISOString(),
+          ],
+        );
+      }
+    },
   },
 ];
 
