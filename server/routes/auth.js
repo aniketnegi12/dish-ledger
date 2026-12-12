@@ -67,6 +67,11 @@ authRouter.post(
       email ?? null,
     );
     const userId = Number(info.lastInsertRowid);
+    await run(
+      `INSERT INTO user_roles (user_id, role, ledger_id) VALUES (?, 'owner', ?)`,
+      userId,
+      userId,
+    );
     await createDefaultPackages(userId);
 
     const { token } = await createSession(userId);
@@ -80,7 +85,12 @@ authRouter.post(
       ownerId: userId,
     });
 
-    const user = await get(`SELECT * FROM users WHERE id = ?`, userId);
+    const user = await get(
+      `SELECT u.*, COALESCE(r.role, u.role) AS role
+         FROM users u LEFT JOIN user_roles r ON r.user_id = u.id
+        WHERE u.id = ?`,
+      userId,
+    );
     res.status(201).json({ user: publicUser(user) });
   }),
 );
@@ -93,7 +103,12 @@ authRouter.post(
     const password = typeof req.body?.password === "string" ? req.body.password : "";
     if (!password) throw new HttpError(400, "Password is required.", { password: "Required" });
 
-    const user = await get(`SELECT * FROM users WHERE username = ?`, username);
+    const user = await get(
+      `SELECT u.*, COALESCE(r.role, u.role) AS role
+         FROM users u LEFT JOIN user_roles r ON r.user_id = u.id
+        WHERE u.username = ?`,
+      username,
+    );
     if (!user || !verifyPassword(password, user.password_hash)) {
       noteLoginFailure(req.loginAttemptKey);
       throw new HttpError(401, "Invalid username or password.");

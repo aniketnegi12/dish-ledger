@@ -1,6 +1,7 @@
 import type {
   ActivityPage,
   AnalyticsReport,
+  LedgerOption,
   BackupStatus,
   DashboardSummary,
   MonthlyReport,
@@ -13,6 +14,8 @@ import type {
   SubscriberPage,
   User,
 } from "./types";
+
+const LEDGER_KEY = "dl-ledger-id";
 
 export class ApiError extends Error {
   status: number;
@@ -28,6 +31,11 @@ export class ApiError extends Error {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+
+  // The platform admin can pick a ledger; the server ignores this header for
+  // every other role.
+  const ledgerId = localStorage.getItem(LEDGER_KEY);
+  if (ledgerId) headers.set("X-Ledger-Id", ledgerId);
 
   let response: Response;
   try {
@@ -180,6 +188,9 @@ export const api = {
         method: "POST",
         body: JSON.stringify(input),
       }),
+  },
+  ledgers: {
+    list: () => request<{ items: LedgerOption[] }>("/ledgers"),
   },
   contact: {
     send: (input: { subject: string; message: string }) =>

@@ -422,6 +422,23 @@ LEFT JOIN packages p ON p.id = s.package_id;
       }
     },
   },
+  {
+    version: 7,
+    name: "roles: platform admin, ledger owner, operator",
+    sql: `
+CREATE TABLE IF NOT EXISTS user_roles (
+  user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  role       TEXT    NOT NULL CHECK (role IN ('admin','owner','operator')),
+  ledger_id  INTEGER,
+  updated_at TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+INSERT INTO user_roles (user_id, role, ledger_id)
+SELECT u.id, CASE WHEN u.id = (SELECT MIN(id) FROM users) THEN 'admin' ELSE 'owner' END, u.id
+  FROM users u
+ WHERE u.id NOT IN (SELECT user_id FROM user_roles);
+`,
+  },
 ];
 
 /** Splits a migration body into statements the libSQL client can run. */

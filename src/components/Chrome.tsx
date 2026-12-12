@@ -251,7 +251,6 @@ export function FloatingContact() {
 /* -------------------------------- footer -------------------------------- */
 
 export function AppFooter() {
-  const [now] = useState(() => new Date());
   const updated = new Date(BUILD_TIME);
   const updatedLabel = Number.isNaN(updated.getTime())
     ? "today"
@@ -260,11 +259,8 @@ export function AppFooter() {
   return (
     <footer className="app-footer">
       <div className="app-footer__meta">
-        <span className="app-footer__dot" aria-hidden="true">
-          <IconCheck size={12} />
-        </span>
         <span>
-          Last updated <strong>{updatedLabel}</strong> · v{APP_VERSION} · checked {now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+          Last updated <strong>{updatedLabel}</strong> · v{APP_VERSION}
         </span>
       </div>
       <nav className="app-footer__links" aria-label="Footer">

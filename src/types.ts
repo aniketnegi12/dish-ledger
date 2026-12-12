@@ -3,7 +3,15 @@ export type User = {
   username: string;
   displayName: string;
   email?: string | null;
-  role: "admin" | "operator";
+  role: "admin" | "owner" | "operator";
+};
+
+export type LedgerOption = {
+  id: number;
+  username: string;
+  displayName: string;
+  role: "admin" | "owner" | "operator";
+  subscribers: number;
 };
 
 export type Package = {

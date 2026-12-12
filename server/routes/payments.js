@@ -28,7 +28,7 @@ paymentsRouter.get(
     const subscriberId = req.query.subscriberId ? requireId(req.query.subscriberId, "subscriberId") : null;
 
     const where = ["p.owner_id = ?"];
-    const params = [req.user.id];
+    const params = [req.user.ledgerId];
     if (search) {
       const like = `%${search}%`;
       where.push(`(s.name LIKE ? OR s.vc_no LIKE ? OR s.stb_no LIKE ? OR IFNULL(p.reference,'') LIKE ?)`);
@@ -119,7 +119,7 @@ paymentsRouter.post(
         advanceRenewal: body.advanceRenewal !== false,
       },
       req.user.id,
-      req.user.id,
+      req.user.ledgerId,
     );
 
     const payment = await get(
@@ -131,13 +131,13 @@ paymentsRouter.post(
          LEFT JOIN users u ON u.id = p.recorded_by
         WHERE p.id = ? AND p.owner_id = ?`,
       result.paymentId,
-      req.user.id,
+      req.user.ledgerId,
     );
 
     res.status(201).json({
       ...result,
       payment: mapPayment(payment),
-      subscriber: mapSubscriber(await subscriberRow(subscriberId, req.user.id)),
+      subscriber: mapSubscriber(await subscriberRow(subscriberId, req.user.ledgerId)),
     });
   }),
 );
@@ -149,11 +149,11 @@ paymentsRouter.delete(
     if (req.user.role !== "admin") {
       throw new HttpError(403, "Only an admin can delete a payment.");
     }
-    const result = await deletePaymentCore(id, req.user.id, req.user.id);
+    const result = await deletePaymentCore(id, req.user.id, req.user.ledgerId);
     res.json({
       ok: true,
       ...result,
-      subscriber: mapSubscriber(await subscriberRow(result.subscriberId, req.user.id)),
+      subscriber: mapSubscriber(await subscriberRow(result.subscriberId, req.user.ledgerId)),
     });
   }),
 );

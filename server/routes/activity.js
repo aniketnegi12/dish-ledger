@@ -16,7 +16,7 @@ activityRouter.get(
     const search = String(req.query.search || "").trim();
 
     const where = ["a.owner_id = ?"];
-    const params = [req.user.id];
+    const params = [req.user.ledgerId];
     if (entity) {
       where.push(`a.entity = ?`);
       params.push(entity);
@@ -53,10 +53,10 @@ activityRouter.get(
       page,
       pageSize,
       entities: (
-        await all(`SELECT DISTINCT entity FROM audit_log WHERE owner_id = ? ORDER BY entity`, req.user.id)
+        await all(`SELECT DISTINCT entity FROM audit_log WHERE owner_id = ? ORDER BY entity`, req.user.ledgerId)
       ).map((row) => row.entity),
       actions: (
-        await all(`SELECT DISTINCT action FROM audit_log WHERE owner_id = ? ORDER BY action`, req.user.id)
+        await all(`SELECT DISTINCT action FROM audit_log WHERE owner_id = ? ORDER BY action`, req.user.ledgerId)
       ).map((row) => row.action),
     });
   }),

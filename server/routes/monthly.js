@@ -31,7 +31,7 @@ monthlyRouter.get(
     const { start, end } = monthBounds(month);
 
     const where = ["s.owner_id = ?"];
-    const params = [req.user.id];
+    const params = [req.user.ledgerId];
     if (search) {
       const like = `%${search}%`;
       where.push(`(s.name LIKE ? OR s.vc_no LIKE ? OR s.stb_no LIKE ? OR IFNULL(s.mobile,'') LIKE ?)`);
@@ -115,7 +115,7 @@ monthlyRouter.get(
     const monthRow = await get(
       `SELECT COALESCE(SUM(amount_paise),0) AS collected, COUNT(*) AS receipts
          FROM payments WHERE owner_id = ? AND paid_on BETWEEN ? AND ?`,
-      req.user.id,
+      req.user.ledgerId,
       `${months[0].month}-01`,
       monthBounds(months[months.length - 1].month).end,
     );
@@ -125,7 +125,7 @@ monthlyRouter.get(
          FROM payments
         WHERE owner_id = ? AND paid_on >= ? AND paid_on <= ?
         GROUP BY month`,
-      req.user.id,
+      req.user.ledgerId,
       `${months[0].month}-01`,
       monthBounds(months[months.length - 1].month).end,
     );

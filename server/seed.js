@@ -62,12 +62,14 @@ export async function createDefaultPackages(ownerId) {
 async function seedUsers() {
   const count = await get(`SELECT COUNT(*) AS n FROM users`);
   if (Number(count.n) > 0) return false;
-  await run(
+  const info = await run(
     `INSERT INTO users (username, display_name, password_hash, role) VALUES (?, ?, ?, 'admin')`,
     ADMIN_USERNAME,
     "Shop Admin",
     hashPassword(ADMIN_PASSWORD),
   );
+  const id = Number(info.lastInsertRowid);
+  await run(`INSERT INTO user_roles (user_id, role, ledger_id) VALUES (?, 'admin', ?)`, id, id);
   return true;
 }
 

@@ -30,19 +30,19 @@ analyticsRouter.get(
            LEFT JOIN packages pkg ON pkg.id = s.package_id
           WHERE s.owner_id = ?`,
         today,
-        req.user.id,
+        req.user.ledgerId,
       ),
       get(
         `SELECT COALESCE(SUM(amount_paise), 0) AS collected_paise, COUNT(*) AS receipts
            FROM payments
           WHERE owner_id = ? AND paid_on >= ? AND paid_on <= ?`,
-        req.user.id,
+        req.user.ledgerId,
         monthStart,
         today,
       ),
       get(
         `SELECT COALESCE(SUM(amount_paise), 0) AS collected_paise FROM payments WHERE owner_id = ?`,
-        req.user.id,
+        req.user.ledgerId,
       ),
       all(
         `SELECT strftime('%Y-%m', paid_on) AS month,
@@ -51,7 +51,7 @@ analyticsRouter.get(
            FROM payments
           WHERE owner_id = ? AND paid_on >= ? AND paid_on <= ?
           GROUP BY month`,
-        req.user.id,
+        req.user.ledgerId,
         `${months[0].month}-01`,
         today,
       ),
@@ -64,7 +64,7 @@ analyticsRouter.get(
           WHERE pkg.owner_id = ?
           GROUP BY pkg.id
           ORDER BY connections DESC, pkg.name COLLATE NOCASE`,
-        req.user.id,
+        req.user.ledgerId,
       ),
       all(
         `SELECT s.id, s.name, s.vc_no, s.next_renewal_date, COALESCE(pkg.price_paise, 0) AS package_price_paise
@@ -75,7 +75,7 @@ analyticsRouter.get(
             AND s.next_renewal_date IS NOT NULL
             AND s.next_renewal_date < ?
           ORDER BY s.next_renewal_date ASC, s.id ASC`,
-        req.user.id,
+        req.user.ledgerId,
         today,
       ),
     ]);

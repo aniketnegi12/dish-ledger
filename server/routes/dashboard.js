@@ -35,7 +35,7 @@ dashboardRouter.get(
       today,
       today,
       in7,
-      req.user.id,
+      req.user.ledgerId,
     );
 
     const money = await get(
@@ -48,7 +48,7 @@ dashboardRouter.get(
       today,
       month,
       month,
-      req.user.id,
+      req.user.ledgerId,
     );
 
     const trendRows = await all(
@@ -56,7 +56,7 @@ dashboardRouter.get(
               COUNT(*) AS receipts
          FROM payments WHERE owner_id = ? AND paid_on >= ?
         GROUP BY month ORDER BY month`,
-      req.user.id,
+      req.user.ledgerId,
       trendStart,
     );
     const trendMap = new Map(trendRows.map((r) => [r.month, r]));
@@ -76,7 +76,7 @@ dashboardRouter.get(
          FROM v_subscriber_overview
         WHERE owner_id = ? AND status = 'active' AND next_renewal_date IS NOT NULL
         ORDER BY next_renewal_date ASC LIMIT 6`,
-      req.user.id,
+      req.user.ledgerId,
     );
 
     const activity = await all(
@@ -84,7 +84,7 @@ dashboardRouter.get(
          FROM audit_log a LEFT JOIN users u ON u.id = a.actor_id
         WHERE a.owner_id = ?
         ORDER BY a.id DESC LIMIT 8`,
-      req.user.id,
+      req.user.ledgerId,
     );
 
     const packageBreakdown = await all(
@@ -97,7 +97,7 @@ dashboardRouter.get(
         WHERE pkg.owner_id = ?
         GROUP BY pkg.id
         ORDER BY connections DESC, pkg.name`,
-      req.user.id,
+      req.user.ledgerId,
     );
 
     res.json({

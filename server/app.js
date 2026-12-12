@@ -21,6 +21,7 @@ import { subscribersRouter } from "./routes/subscribers.js";
 import { activityRouter } from "./routes/activity.js";
 import { remindersRouter } from "./routes/reminders.js";
 import { contactRouter } from "./routes/contact.js";
+import { ledgersRouter } from "./routes/ledgers.js";
 import { backupRouter } from "./routes/backup.js";
 import { ensureSeed } from "./seed.js";
 import { HttpError } from "./utils.js";
@@ -95,6 +96,7 @@ export async function createApp({ serveStatic = true } = {}) {
   app.use("/api/reminders", requireAuth, remindersRouter);
   app.use("/api/backup", requireAuth, backupRouter);
   app.use("/api/contact", requireAuth, contactRouter);
+  app.use("/api/ledgers", requireAuth, ledgersRouter);
   app.use("/api", (_req, res) => res.status(404).json({ error: "Unknown API route." }));
 
   const dist = path.join(ROOT, "dist");

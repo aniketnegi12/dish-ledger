@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { api, ApiError } from "../api";
+import type { LedgerOption } from "../types";
 import { useAuth, useToast } from "../App";
 import { Avatar } from "./Bits";
 import { formatDate, todayIso } from "../format";
@@ -59,6 +60,15 @@ export default function Layout() {
     setDrawer(false);
     window.scrollTo({ top: 0 });
   }, [location.pathname]);
+
+  // Owner accounts use their own colour set; see styles.css.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.role = user?.role === "owner" ? "owner" : "admin";
+    return () => {
+      delete root.dataset.role;
+    };
+  }, [user?.role]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -129,16 +139,6 @@ export default function Layout() {
           ))}
         </nav>
 
-        <div className="sidebar__note">
-          <span className="sidebar__note-icon">
-            <IconReceipt size={16} />
-          </span>
-          <p>
-            Every payment updates the renewal date automatically. Change a plan only when the customer
-            actually moves packs.
-          </p>
-        </div>
-
         <div className="sidebar__foot">
           <div className="user-chip">
             <Avatar name={user?.displayName || "Admin"} size="sm" />
@@ -177,6 +177,7 @@ export default function Layout() {
             <span className="topbar__date">{formatDate(todayIso())}</span>
           </div>
           <div className="topbar__actions">
+            {user?.role === "admin" ? <LedgerPicker /> : null}
             <button
               type="button"
               className="search-trigger"
@@ -208,6 +209,44 @@ export default function Layout() {
       <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} />
       <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
     </div>
+  );
+}
+
+function LedgerPicker() {
+  const [items, setItems] = useState<LedgerOption[]>([]);
+  const [current, setCurrent] = useState(() => localStorage.getItem("dl-ledger-id") || "");
+
+  useEffect(() => {
+    api.ledgers
+      .list()
+      .then((result) => setItems(result.items))
+      .catch(() => setItems([]));
+  }, []);
+
+  const change = (value: string) => {
+    if (value) localStorage.setItem("dl-ledger-id", value);
+    else localStorage.removeItem("dl-ledger-id");
+    setCurrent(value);
+    window.location.reload();
+  };
+
+  return (
+    <select
+      className="input input--compact ledger-picker"
+      value={current}
+      onChange={(event) => change(event.target.value)}
+      aria-label="Open a ledger"
+      title="Open any ledger"
+    >
+      <option value="">My own ledger</option>
+      {items
+        .filter((ledger) => ledger.role !== "admin")
+        .map((ledger) => (
+          <option key={ledger.id} value={ledger.id}>
+            {ledger.displayName} (@{ledger.username}) · {ledger.subscribers}
+          </option>
+        ))}
+    </select>
   );
 }
 

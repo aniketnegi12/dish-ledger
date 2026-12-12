@@ -75,12 +75,31 @@ export function clearSessionCookie(res) {
 export async function currentUser(req) {
   const token = parseCookies(req.headers.cookie).dl_session;
   if (!token) return null;
-  return get(
-    `SELECT u.id, u.username, u.display_name, u.role, s.expires_at
-       FROM sessions s JOIN users u ON u.id = s.user_id
+  const row = await get(
+    `SELECT u.id, u.username, u.display_name, u.email,
+            COALESCE(r.role, u.role) AS role, r.ledger_id, s.expires_at
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       LEFT JOIN user_roles r ON r.user_id = u.id
       WHERE s.token_hash = ? AND s.expires_at > datetime('now')`,
     sha256(token),
   );
+  if (!row) return null;
+
+  // An employee works in the ledger of the account that added them.
+  let ledgerId = row.role === "operator" ? Number(row.ledger_id || row.id) : row.id;
+
+  // The platform admin may open any ledger. The header is only honoured for
+  // that role, so no other account can reach another ledger.
+  if (row.role === "admin") {
+    const requested = Number(req.headers["x-ledger-id"]);
+    if (Number.isInteger(requested) && requested > 0) {
+      const target = await get(`SELECT id FROM users WHERE id = ?`, requested);
+      if (target) ledgerId = requested;
+    }
+  }
+
+  return { ...row, ledgerId };
 }
 
 export async function requireAuth(req, res, next) {
@@ -94,13 +113,28 @@ export async function requireAuth(req, res, next) {
   }
 }
 
-/** Same as requireAuth, but rejects anyone whose role is not `admin`. */
+/** Admin or owner: the account that runs a ledger. */
 export async function requireAdmin(req, res, next) {
   try {
     const user = await currentUser(req);
     if (!user) return res.status(401).json({ error: "Not signed in." });
+    if (user.role !== "admin" && user.role !== "owner") {
+      return res.status(403).json({ error: "Only the ledger owner can do that." });
+    }
+    req.user = user;
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+/** The platform admin only: sees and opens every ledger. */
+export async function requireSuperAdmin(req, res, next) {
+  try {
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: "Not signed in." });
     if (user.role !== "admin") {
-      return res.status(403).json({ error: "Only an administrator can do that." });
+      return res.status(403).json({ error: "Only the platform admin can do that." });
     }
     req.user = user;
     next();
