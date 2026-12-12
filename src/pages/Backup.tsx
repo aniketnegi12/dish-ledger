@@ -1,10 +1,8 @@
-import { useAuth } from "../App";
 import { useDocumentTitle } from "../hooks";
 import { BackupPanel, SystemPanel } from "./Settings";
 
 export default function Backup() {
   useDocumentTitle("Backup");
-  const { user } = useAuth();
 
   return (
     <div className="page">
@@ -17,7 +15,7 @@ export default function Backup() {
           </p>
         </div>
       </header>
-      <BackupPanel isAdmin={user?.role === "admin"} />
+      <BackupPanel />
       <SystemPanel />
     </div>
   );

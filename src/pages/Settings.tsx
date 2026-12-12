@@ -12,6 +12,7 @@ import {
   IconDownload,
   IconRefresh,
   IconShield,
+  IconUsers,
 } from "../components/Icons";
 import { formatDateTime } from "../format";
 import { useApi, useDocumentTitle } from "../hooks";
@@ -55,7 +56,7 @@ export default function Settings() {
   );
 }
 
-export function BackupPanel({ isAdmin }: { isAdmin: boolean }) {
+export function BackupPanel() {
   const toast = useToast();
   const status = useApi(() => api.backup.status(), []);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -129,16 +130,12 @@ export function BackupPanel({ isAdmin }: { isAdmin: boolean }) {
           <a className="btn btn--ghost btn--small" href={api.backup.exportUrl}>
             <IconDownload size={15} /> Export JSON
           </a>
-          {isAdmin ? (
-            <>
-              <button type="button" className="btn btn--ghost btn--small" onClick={() => fileInput.current?.click()}>
-                Restore from JSON
-              </button>
-              <button type="button" className="btn btn--primary btn--small" onClick={runBackup} disabled={busy}>
-                <IconRefresh size={15} /> {busy ? "Working…" : "Back up now"}
-              </button>
-            </>
-          ) : null}
+          <button type="button" className="btn btn--ghost btn--small" onClick={() => fileInput.current?.click()}>
+            Restore from JSON
+          </button>
+          <button type="button" className="btn btn--primary btn--small" onClick={runBackup} disabled={busy}>
+            <IconRefresh size={15} /> {busy ? "Working…" : "Back up now"}
+          </button>
           <input ref={fileInput} type="file" accept="application/json" hidden onChange={pickFile} />
         </div>
       </header>
@@ -195,8 +192,8 @@ export function BackupPanel({ isAdmin }: { isAdmin: boolean }) {
           <IconShield size={15} />
         </span>
         <p>
-          Restoring replaces every subscriber, receipt and package with the file's contents. Sign-ins and the team
-          list are left alone, so you stay logged in.
+          Restoring replaces the subscribers, receipts and packages of your ledger with the file's contents. Your
+          sign-in is left alone, so you stay logged in.
         </p>
       </div>
 
