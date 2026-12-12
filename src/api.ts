@@ -1,7 +1,7 @@
 import type {
   ActivityPage,
   AnalyticsReport,
-  LedgerOption,
+  LedgerList,
   BackupStatus,
   DashboardSummary,
   MonthlyReport,
@@ -190,7 +190,7 @@ export const api = {
       }),
   },
   ledgers: {
-    list: () => request<{ items: LedgerOption[] }>("/ledgers"),
+    list: () => request<LedgerList>("/ledgers"),
   },
   contact: {
     send: (input: { subject: string; message: string }) =>

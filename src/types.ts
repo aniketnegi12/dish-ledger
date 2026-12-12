@@ -14,6 +14,23 @@ export type LedgerOption = {
   subscribers: number;
 };
 
+/** One row of the platform admin's ledger list. */
+export type LedgerSummary = LedgerOption & {
+  email: string | null;
+  ledgerId: number;
+  activeSubscribers: number;
+  packages: number;
+  payments: number;
+  collectedPaise: number;
+  lastPaymentOn: string | null;
+  createdAt: string;
+};
+
+export type LedgerList = {
+  items: LedgerSummary[];
+  totals: { ledgers: number; subscribers: number; collectedPaise: number };
+};
+
 export type Package = {
   id: number;
   name: string;

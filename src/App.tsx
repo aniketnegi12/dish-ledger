@@ -18,6 +18,7 @@ import Readiness from "./pages/Readiness";
 import Activity from "./pages/Activity";
 import Reminders from "./pages/Reminders";
 import Settings from "./pages/Settings";
+import Ledgers from "./pages/Ledgers";
 import { BackToTop, CookieBanner, FloatingContact, ScrollProgress, SkipLink } from "./components/Chrome";
 import { useScrollProgress, useScrolledPast } from "./hooks";
 import { IconAlert, IconCheck, IconClose } from "./components/Icons";
@@ -230,6 +231,7 @@ export default function App() {
             <Route path="/reminders" element={<Reminders />} />
             <Route path="/activity" element={<Activity />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/ledgers" element={<Ledgers />} />
             <Route path="/readiness" element={<Readiness />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

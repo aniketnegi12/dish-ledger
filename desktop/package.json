@@ -1,6 +1,6 @@
 {
   "name": "dish-ledger-desktop",
-  "version": "1.0.8",
+  "version": "1.1.1",
   "private": true,
   "description": "Dish Ledger for macOS and Windows",
   "main": "main.js",
@@ -28,7 +28,10 @@
       "target": [
         {
           "target": "dmg",
-          "arch": ["arm64", "x64"]
+          "arch": [
+            "arm64",
+            "x64"
+          ]
         }
       ],
       "category": "public.app-category.business",
@@ -38,7 +41,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build/icon.png"

@@ -54,7 +54,7 @@ test("health reports database, schema and disk without a login", async () => {
   const res = await call("/api/health", { auth: false });
   assert.equal(res.status, 200);
   assert.equal(res.json.ok, true);
-  assert.equal(res.json.schemaVersion, 7);
+  assert.equal(res.json.schemaVersion, 8);
   assert.ok(res.json.disk.freeBytes > 0);
 });
 
@@ -230,6 +230,43 @@ test("each account gets a private ledger with the same numbers free", async () =
   );
 });
 
+test("the platform admin lists every ledger and can open one; an owner cannot", async () => {
+  const adminCookie = cookie;
+
+  const list = await call("/api/ledgers");
+  assert.equal(list.status, 200);
+  const names = list.json.items.map((item) => item.username);
+  assert.ok(names.includes("shop2"));
+  assert.equal(list.json.totals.ledgers, list.json.items.length);
+
+  const shop2 = list.json.items.find((item) => item.username === "shop2");
+  assert.equal(shop2.role, "owner");
+  assert.equal(shop2.subscribers, 1);
+
+  // One header lets the admin work inside that ledger.
+  const openedResponse = await fetch(`${base}/api/subscribers`, {
+    headers: { Cookie: adminCookie, "x-ledger-id": String(shop2.id) },
+  });
+  const opened = await openedResponse.json();
+  assert.equal(openedResponse.status, 200);
+  assert.equal(opened.total, 1);
+  assert.equal(opened.items[0].name, "Other Shop Person");
+
+  // An owner asks for the ledger list and is refused.
+  const login = await call("/api/auth/login", {
+    method: "POST",
+    auth: false,
+    body: { username: "shop2", password: "shop23456" },
+  });
+  assert.equal(login.status, 200);
+  const refused = await call("/api/ledgers");
+  assert.equal(refused.status, 403);
+  assert.match(refused.json.error, /platform admin/);
+
+  // Leave the admin session in place for the tests that follow.
+  cookie = adminCookie;
+});
+
 test("backups and full export/import round-trip the books", async () => {
   const run = await call("/api/backup/run", { method: "POST" });
   assert.equal(run.status, 201);
@@ -238,7 +275,7 @@ test("backups and full export/import round-trip the books", async () => {
   const status = await call("/api/backup");
   assert.equal(status.status, 200);
   assert.ok(status.json.count >= 1);
-  assert.equal(status.json.schemaVersion, 7);
+  assert.equal(status.json.schemaVersion, 8);
 
   const exported = await call("/api/backup/export");
   assert.equal(exported.status, 200);

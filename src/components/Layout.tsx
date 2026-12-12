@@ -56,6 +56,12 @@ export default function Layout() {
   const [signingOut, setSigningOut] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
+  // Only the platform admin gets the list of every ledger.
+  const moreLinks =
+    user?.role === "admin"
+      ? [{ to: "/ledgers", label: "All ledgers", icon: IconUsers, end: true }, ...NAV_MORE]
+      : NAV_MORE;
+
   useEffect(() => {
     setDrawer(false);
     window.scrollTo({ top: 0 });
@@ -124,7 +130,7 @@ export default function Layout() {
             </NavLink>
           ))}
           <span className="nav__divider" aria-hidden="true" />
-          {NAV_MORE.map(({ to, label, icon: Icon, end }) => (
+          {moreLinks.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
