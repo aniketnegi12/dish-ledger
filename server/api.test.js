@@ -12,7 +12,7 @@ process.env.SEED_DEMO = "false";
 process.env.NODE_ENV = "test";
 process.env.BACKUP_DIR = path.join(dir, "backups");
 
-const { ready, get } = await import("./db.js");
+const { ready, all, get } = await import("./db.js");
 await ready;
 const { createApp } = await import("./app.js");
 
@@ -265,6 +265,92 @@ test("the platform admin lists every ledger and can open one; an owner cannot", 
 
   // Leave the admin session in place for the tests that follow.
   cookie = adminCookie;
+});
+
+test("restores another ledger backup with remapped IDs and intact links", async () => {
+  const adminCookie = cookie;
+  const sourceSubscribers = await call("/api/subscribers?pageSize=200");
+  const sourcePackages = await call("/api/packages");
+  assert.ok(sourceSubscribers.json.items.length > 0);
+  assert.ok(sourcePackages.json.items.length > 1);
+  const subscriber = sourceSubscribers.json.items[0];
+  for (const pkg of sourcePackages.json.items.filter((item) => item.id !== subscriber.packageId).slice(0, 2)) {
+    const changed = await call(`/api/subscribers/${subscriber.id}/package`, {
+      method: "POST",
+      body: { packageId: pkg.id, note: "Cross-ledger backup test" },
+    });
+    assert.equal(changed.status, 200, changed.text);
+  }
+
+  const exported = await call("/api/backup/export");
+  assert.equal(exported.status, 200);
+  const sourceTables = exported.json.tables;
+  assert.ok(sourceTables.package_changes.length > 0);
+
+  const login = await call("/api/auth/login", {
+    method: "POST",
+    auth: false,
+    body: { username: "shop2", password: "shop23456" },
+  });
+  assert.equal(login.status, 200);
+  const targetId = Number((await get(`SELECT id FROM users WHERE username = 'shop2'`)).id);
+
+  try {
+    const restored = await call("/api/backup/import", { method: "POST", body: exported.json });
+    assert.equal(restored.status, 200, restored.text);
+    for (const table of ["packages", "subscribers", "payments", "package_changes", "reminders", "audit_log"]) {
+      const expectedCount = sourceTables[table].length + (table === "audit_log" ? 1 : 0);
+      assert.equal(restored.json.counts[table], expectedCount);
+      const sourceIds = new Set(sourceTables[table].map((row) => Number(row.id)));
+      const targetRows = await all(`SELECT id FROM ${table} WHERE owner_id = ?`, targetId);
+      assert.ok(targetRows.every((row) => !sourceIds.has(Number(row.id))), `${table} IDs should be remapped`);
+    }
+
+    const brokenLinks = await get(
+      `SELECT
+         (SELECT COUNT(*) FROM subscribers s
+           LEFT JOIN packages p ON p.id = s.package_id AND p.owner_id = s.owner_id
+          WHERE s.owner_id = ? AND s.package_id IS NOT NULL AND p.id IS NULL)
+       + (SELECT COUNT(*) FROM payments pay
+           LEFT JOIN subscribers s ON s.id = pay.subscriber_id AND s.owner_id = pay.owner_id
+           LEFT JOIN packages p ON p.id = pay.package_id AND p.owner_id = pay.owner_id
+          WHERE pay.owner_id = ? AND (s.id IS NULL OR (pay.package_id IS NOT NULL AND p.id IS NULL)))
+       + (SELECT COUNT(*) FROM package_changes pc
+           LEFT JOIN subscribers s ON s.id = pc.subscriber_id AND s.owner_id = pc.owner_id
+         LEFT JOIN packages p ON p.id = pc.new_package_id AND p.owner_id = pc.owner_id
+         LEFT JOIN packages old_p ON old_p.id = pc.old_package_id AND old_p.owner_id = pc.owner_id
+        WHERE pc.owner_id = ? AND (s.id IS NULL OR p.id IS NULL OR (pc.old_package_id IS NOT NULL AND old_p.id IS NULL)))
+       + (SELECT COUNT(*) FROM reminders r
+           LEFT JOIN subscribers s ON s.id = r.subscriber_id AND s.owner_id = r.owner_id
+          WHERE r.owner_id = ? AND s.id IS NULL)
+       + (SELECT COUNT(*) FROM audit_log a
+           LEFT JOIN subscribers s ON a.entity = 'subscriber' AND s.id = a.entity_id AND s.owner_id = a.owner_id
+           LEFT JOIN packages p ON a.entity = 'package' AND p.id = a.entity_id AND p.owner_id = a.owner_id
+           LEFT JOIN payments pay ON a.entity = 'payment' AND pay.id = a.entity_id AND pay.owner_id = a.owner_id
+           LEFT JOIN subscribers reminded_sub ON a.entity = 'reminder' AND reminded_sub.id = a.entity_id AND reminded_sub.owner_id = a.owner_id
+          WHERE a.owner_id = ? AND a.entity_id IS NOT NULL AND (
+            (a.entity = 'subscriber' AND s.id IS NULL) OR
+            (a.entity = 'package' AND p.id IS NULL) OR
+            (a.entity = 'payment' AND pay.id IS NULL) OR
+            (a.entity = 'reminder' AND reminded_sub.id IS NULL)
+          )) AS count`,
+      targetId,
+      targetId,
+      targetId,
+      targetId,
+      targetId,
+    );
+    assert.equal(Number(brokenLinks.count), 0);
+
+    const adminId = Number((await get(`SELECT id FROM users WHERE username = 'admin'`)).id);
+    const sourceSubscriberCount = await get(
+      `SELECT COUNT(*) AS count FROM subscribers WHERE owner_id = ?`,
+      adminId,
+    );
+    assert.equal(Number(sourceSubscriberCount.count), sourceTables.subscribers.length);
+  } finally {
+    cookie = adminCookie;
+  }
 });
 
 test("backups and full export/import round-trip the books", async () => {

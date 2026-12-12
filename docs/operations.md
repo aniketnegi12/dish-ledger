@@ -40,7 +40,8 @@ A backup is a `VACUUM INTO` copy: consistent, safe to take while the shop is ope
 
 The JSON restore replaces packages, connections, receipts, package changes,
 reminders and the audit trail. Users and sessions are left alone, so you stay
-signed in.
+signed in. A backup can be restored into a different ledger; row IDs and
+relationships are remapped so the other ledgers remain untouched.
 
 For a raw file restore on the server: stop the process, copy the chosen
 `dish-ledger-*.db` over `$DATA_DIR/dish-ledger.db`, delete the leftover

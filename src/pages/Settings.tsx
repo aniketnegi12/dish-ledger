@@ -212,8 +212,8 @@ export function BackupPanel() {
         }
       >
         <p className="modal-text">
-          Everything currently in the ledger is removed first. Take a fresh backup now if you are not sure this file
-          is the right one.
+          This replaces the current ledger with the backup, including when it came from another ledger. Other
+          ledgers are not affected. Take a fresh backup first if you are not sure this file is the right one.
         </p>
       </Modal>
     </section>

@@ -245,21 +245,77 @@ export async function importLedger(payload, actorId, ownerId) {
     for (const table of ["reminders", "package_changes", "payments", "subscribers", "packages", "audit_log"]) {
       await run(`DELETE FROM ${table} WHERE owner_id = ?`, ownerId);
     }
-    for (const table of BUSINESS_TABLES) {
-      const rows = tables[table];
+
+    const restoredIds = new Map();
+    const remapId = (table, sourceId, required = false) => {
+      if (sourceId == null) {
+        if (required) throw new Error(`Backup is missing a required "${table}" reference.`);
+        return null;
+      }
+      const restoredId = restoredIds.get(table)?.get(Number(sourceId));
+      if (restoredId === undefined) {
+        throw new Error(`Backup references a missing "${table}" row.`);
+      }
+      return restoredId;
+    };
+    const insertRows = async (table, rows, transforms = {}) => {
+      const ids = new Map();
       counts[table] = rows.length;
       for (const row of rows) {
+        if (!row || typeof row !== "object" || Array.isArray(row)) {
+          throw new Error(`Backup contains an invalid row in "${table}".`);
+        }
+        const sourceId = Number(row.id);
+        if (!Number.isSafeInteger(sourceId) || sourceId < 1 || ids.has(sourceId)) {
+          throw new Error(`Backup contains an invalid or duplicate ID in "${table}".`);
+        }
         const keys = Object.keys(row).filter((key) => key !== "id" && key !== "owner_id");
-        const columns = ["id", "owner_id", ...keys];
+        const columns = ["owner_id", ...keys];
         const placeholders = columns.map(() => "?").join(", ");
-        await run(
+        const values = keys.map((key) => {
+          if (USER_COLUMNS.has(key)) return actorId ?? null;
+          if (transforms[key]) return transforms[key](row[key], row);
+          return row[key];
+        });
+        const result = await run(
           `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${placeholders})`,
-          row.id,
           ownerId,
-          ...keys.map((key) => (USER_COLUMNS.has(key) ? actorId ?? null : row[key])),
+          ...values,
         );
+        ids.set(sourceId, result.lastInsertRowid);
       }
-    }
+      restoredIds.set(table, ids);
+    };
+
+    await insertRows("packages", tables.packages);
+    await insertRows("subscribers", tables.subscribers, {
+      package_id: (id) => remapId("packages", id),
+    });
+    await insertRows("payments", tables.payments, {
+      subscriber_id: (id) => remapId("subscribers", id, true),
+      package_id: (id) => remapId("packages", id),
+    });
+    await insertRows("package_changes", tables.package_changes, {
+      subscriber_id: (id) => remapId("subscribers", id, true),
+      old_package_id: (id) => remapId("packages", id),
+      new_package_id: (id) => remapId("packages", id, true),
+    });
+    await insertRows("reminders", tables.reminders, {
+      subscriber_id: (id) => remapId("subscribers", id, true),
+    });
+    await insertRows("audit_log", tables.audit_log, {
+      entity_id: (id, row) => {
+        const table = {
+          package: "packages",
+          payment: "payments",
+          reminder: "subscribers",
+          subscriber: "subscribers",
+        }[row.entity];
+        if (table) return remapId(table, id);
+        return row.entity === "auth" ? actorId ?? null : id;
+      },
+    });
+
     try {
       await run(
         `DELETE FROM sqlite_sequence WHERE name IN (${BUSINESS_TABLES.map(() => "?").join(", ")})`,
