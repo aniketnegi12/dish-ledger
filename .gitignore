@@ -27,3 +27,8 @@ data/
 
 # packaged installers
 *.apk
+
+# release signing key and its passwords — keep a safe copy, it signs every future APK
+*.keystore
+*.jks
+DishLedger-keystore-info.txt
