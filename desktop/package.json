@@ -1,0 +1,52 @@
+{
+  "name": "dish-ledger-desktop",
+  "version": "1.0.8",
+  "private": true,
+  "description": "Dish Ledger for macOS and Windows",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.aniketnegi.dishledger",
+    "productName": "Dish Ledger",
+    "copyright": "Dish Ledger",
+    "files": [
+      "main.js",
+      "build/icon.png"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "release"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64", "x64"]
+        }
+      ],
+      "category": "public.app-category.business",
+      "icon": "build/icon.png"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "Dish Ledger"
+    }
+  }
+}

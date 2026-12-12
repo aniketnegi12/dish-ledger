@@ -28,6 +28,15 @@ data/
 # packaged installers
 *.apk
 
+# desktop app output
+desktop/release/
+
+# iOS build output
+ios/App/build/
+ios/build/
+ios/App/Pods/
+ios/DishLedger-ios-simulator.zip
+
 # release signing key and its passwords — keep a safe copy, it signs every future APK
 *.keystore
 *.jks

@@ -1,0 +1,52 @@
+name: iOS app
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ios/**"
+      - "capacitor.config.ts"
+      - "package.json"
+      - "src/**"
+      - "index.html"
+      - ".github/workflows/ios-build.yml"
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+      # The runner has CocoaPods, so the iOS project is made here.
+      - name: Add the iOS project
+        run: npx cap add ios
+
+      - run: npx cap sync ios
+
+      - name: Build for the iOS simulator
+        run: |
+          cd ios/App
+          pod install
+          xcodebuild -workspace App.xcworkspace -scheme App -configuration Debug \
+            -sdk iphonesimulator -derivedDataPath ../build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+
+      - name: Pack the app
+        run: |
+          cd ios
+          ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/App.app DishLedger-ios-simulator.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dish-ledger-ios-simulator
+          path: ios/DishLedger-ios-simulator.zip
+          if-no-files-found: error
