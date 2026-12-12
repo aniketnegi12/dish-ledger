@@ -8,11 +8,9 @@ import { Field, FormError } from "../components/Form";
 import Modal from "../components/Modal";
 import {
   IconAlert,
-  IconCheck,
   IconDownload,
   IconRefresh,
   IconShield,
-  IconUsers,
 } from "../components/Icons";
 import { formatDateTime } from "../format";
 import { useApi, useDocumentTitle } from "../hooks";
@@ -218,69 +216,6 @@ export function BackupPanel() {
           is the right one.
         </p>
       </Modal>
-    </section>
-  );
-}
-
-export function SystemPanel() {
-  const status = useApi(() => api.backup.status(), []);
-  const data = status.data;
-
-  return (
-    <section className="card glass">
-      <header className="card__head">
-        <div>
-          <h2>Where the data lives</h2>
-          <p>One database holds every ledger. Each account sees only its own rows.</p>
-        </div>
-      </header>
-      <dl className="detail-grid">
-        <div>
-          <dt>Database file</dt>
-          <dd className="mono">{data?.databasePath ?? "…"}</dd>
-        </div>
-        <div>
-          <dt>Size</dt>
-          <dd>{bytes(data?.databaseSizeBytes ?? 0)}</dd>
-        </div>
-        <div>
-          <dt>Schema version</dt>
-          <dd>{data?.schemaVersion ?? "…"}</dd>
-        </div>
-        <div>
-          <dt>Backup folder</dt>
-          <dd className="mono">{data?.directory ?? "…"}</dd>
-        </div>
-        <div>
-          <dt>Offsite copies</dt>
-          <dd>
-            {data ? (
-              data.offsite.enabled ? (
-                <span className="pill pill--good">
-                  <IconCheck size={13} /> {data.offsite.bucket}
-                </span>
-              ) : (
-                <span className="pill pill--muted">Not configured</span>
-              )
-            ) : (
-              "…"
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>Last backup</dt>
-          <dd>{data?.latest ? formatDateTime(data.latest.createdAt) : "Never"}</dd>
-        </div>
-      </dl>
-      <div className="tip tip--wide">
-        <span className="tip__icon">
-          <IconUsers size={15} />
-        </span>
-        <p>
-          To keep copies off this server, set <code>S3_BUCKET</code> and its access keys on the host — every backup
-          is then uploaded as well as kept locally.
-        </p>
-      </div>
     </section>
   );
 }

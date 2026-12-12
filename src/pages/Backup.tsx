@@ -1,5 +1,5 @@
 import { useDocumentTitle } from "../hooks";
-import { BackupPanel, SystemPanel } from "./Settings";
+import { BackupPanel } from "./Settings";
 
 export default function Backup() {
   useDocumentTitle("Backup");
@@ -16,7 +16,6 @@ export default function Backup() {
         </div>
       </header>
       <BackupPanel />
-      <SystemPanel />
     </div>
   );
 }

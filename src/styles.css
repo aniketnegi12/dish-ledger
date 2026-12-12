@@ -402,8 +402,10 @@ button:disabled {
 .topbar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  padding: 10px 8px 10px 4px;
+  min-height: 64px;
+  padding: 12px 14px;
 }
 
 .topbar__menu {
@@ -412,7 +414,7 @@ button:disabled {
 
 .topbar__title {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
   min-width: 0;
 }
@@ -423,11 +425,6 @@ button:disabled {
   letter-spacing: 0.16em;
   color: var(--muted-2);
   font-weight: 600;
-}
-
-.topbar__date {
-  font-size: 13px;
-  color: var(--muted);
 }
 
 .topbar__actions {
@@ -3150,7 +3147,7 @@ button:disabled {
     animation: fade-in 0.2s var(--ease);
   }
   .topbar {
-    padding-top: 4px;
+    padding: 8px 10px;
   }
   .topbar__menu {
     display: inline-grid !important;
@@ -4762,9 +4759,6 @@ html {
   }
   .topbar__title {
     flex-shrink: 1;
-  }
-  .topbar__date {
-    font-size: 12px;
   }
   .search-trigger {
     padding: 8px 10px;

@@ -5,7 +5,6 @@ import { api, ApiError } from "../api";
 import type { LedgerOption } from "../types";
 import { useAuth, useToast } from "../App";
 import { Avatar } from "./Bits";
-import { formatDate, todayIso } from "../format";
 import { Field, FormError } from "./Form";
 import Modal from "./Modal";
 import SearchPalette from "./SearchPalette";
@@ -180,7 +179,6 @@ export default function Layout() {
           </button>
           <div className="topbar__title">
             <span className="topbar__eyebrow">Dish Ledger</span>
-            <span className="topbar__date">{formatDate(todayIso())}</span>
           </div>
           <div className="topbar__actions">
             {user?.role === "admin" ? <LedgerPicker /> : null}
