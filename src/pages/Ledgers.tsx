@@ -125,9 +125,8 @@ export default function Ledgers() {
                           type="button"
                           className={`btn btn--small ${isMine ? "btn--ghost" : "btn--primary"}`}
                           onClick={() => open(ledger.id)}
-                          disabled={isMine && !isOpen}
                         >
-                          {isMine ? "My ledger" : isOpen ? "Reload" : "Open"}
+                          {isMine ? (isOpen ? "My ledger" : "Back to mine") : isOpen ? "Reload" : "Open"}
                         </button>
                       </td>
                     </tr>
