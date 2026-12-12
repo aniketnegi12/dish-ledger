@@ -5271,3 +5271,7 @@ html[data-role="owner"][data-theme="light"] .aurora {
     radial-gradient(900px 700px at 62% 112%, rgba(121, 104, 139, 0.22), transparent 62%),
     linear-gradient(180deg, #d8d0dc 0%, #d8d0dc 100%);
 }
+
+.stats-grid--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}

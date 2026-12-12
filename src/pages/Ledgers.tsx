@@ -53,7 +53,7 @@ export default function Ledgers() {
 
       {status.error ? <p className="inline-error">{status.error}</p> : null}
 
-      <section className="stats-grid stats-grid--four" aria-label="All ledgers at a glance">
+      <section className="stats-grid stats-grid--three" aria-label="All ledgers at a glance">
         <StatCard label="Ledgers" value={data?.totals.ledgers ?? "—"} hint="Accounts with a ledger" icon={<IconUsers size={18} />} />
         <StatCard
           label="Connections"
