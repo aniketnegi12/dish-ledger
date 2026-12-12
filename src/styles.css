@@ -5243,3 +5243,31 @@ html[data-role="owner"][data-theme="light"] {
 .ledger-picker {
   max-width: 230px;
 }
+
+html[data-role="owner"] .aurora {
+  background:
+    radial-gradient(1200px 700px at 12% -10%, rgba(121, 104, 139, 0.42), transparent 60%),
+    radial-gradient(1000px 600px at 100% 0%, rgba(250, 198, 81, 0.16), transparent 55%),
+    radial-gradient(900px 700px at 60% 110%, rgba(121, 104, 139, 0.28), transparent 60%),
+    linear-gradient(180deg, #242127 0%, #242127 100%);
+}
+
+html[data-role="owner"] .aurora__blob--one {
+  background: radial-gradient(circle, rgba(121, 104, 139, 0.62), transparent 65%);
+}
+
+html[data-role="owner"] .aurora__blob--two {
+  background: radial-gradient(circle, rgba(250, 198, 81, 0.26), transparent 65%);
+}
+
+html[data-role="owner"] .aurora__blob--three {
+  background: radial-gradient(circle, rgba(121, 104, 139, 0.4), transparent 65%);
+}
+
+html[data-role="owner"][data-theme="light"] .aurora {
+  background:
+    radial-gradient(1200px 700px at 10% -12%, rgba(121, 104, 139, 0.3), transparent 62%),
+    radial-gradient(1000px 600px at 100% 0%, rgba(232, 184, 63, 0.2), transparent 58%),
+    radial-gradient(900px 700px at 62% 112%, rgba(121, 104, 139, 0.22), transparent 62%),
+    linear-gradient(180deg, #d8d0dc 0%, #d8d0dc 100%);
+}
